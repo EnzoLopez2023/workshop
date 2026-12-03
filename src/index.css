@@ -7842,6 +7842,17 @@ tbody td {
   gap: 4px;
 }
 
+/* Built-in project: cabinets whose tops sit at different heights. */
+.builtin-height-warning {
+  margin: 0;
+}
+
+/* Height lock: the held height, and a warning when the drawers can't meet it. */
+.drawer-height-lock small.is-warning {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
 /* What goes in each opening: one short list per column, a numbered row per opening. */
 .drawer-positions {
   display: grid;

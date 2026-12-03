@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle, ArrowLeft, Redo2, Undo2, GitCompare, Focus, BookOpen, Check, ChevronDown, Clipboard, FolderOpen, FolderPlus, LayoutGrid, Library, Loader2, Printer, RotateCcw, Save, Trash2,
+  AlertCircle, ArrowLeft, Redo2, Undo2, GitCompare, Focus, Check, ChevronDown, Clipboard, FolderOpen, FolderPlus, LayoutGrid, Library, Loader2, Printer, RotateCcw, Save, Trash2,
 } from 'lucide-react';
 import { Button, PageFrame, SegmentedControl } from '../components/ui';
 import { DimH, DimV, InspectorSection, IssuesPanel, LengthField, Stat, Stepper, ThicknessSelect, Toggle } from '../components/builderControls';
@@ -39,6 +39,8 @@ import {
   DEFAULT_PULL,
   drawerSolids,
   equalFronts,
+  overallFromFronts,
+  workSurfaceHeight,
   graduatedFronts,
   notchedOutline,
   frontNotch,
@@ -190,6 +192,8 @@ const DEFAULT_FORM: FormState = {
   finishFront: DEFAULT_FINISH.front,
   finishCase: DEFAULT_FINISH.case,
   finishTop: '',
+  heightLock: false,
+  lockedHeight: '',
   gridfinityBed: '256',
   columns: 1,
   columnWidthMode: 'equal',
@@ -213,7 +217,7 @@ const LENGTH_FIELDS = [
   'counterThickness', 'counterOverhangFront', 'counterOverhangSides',
 ] as const;
 type FieldKey = typeof LENGTH_FIELDS[number] | `frontHeights.${number}` | `columnFronts.${number}.${number}` | `columnWidths.${number}`
-  | `bookcase.${typeof BOOKCASE_LENGTH_KEYS[number]}` | `run.${string}`;
+  | `bookcase.${typeof BOOKCASE_LENGTH_KEYS[number]}` | `run.${string}` | 'lockedHeight';
 
 const UNIT_OPTIONS = [
   { value: 'in', label: 'Inches' },
@@ -462,6 +466,24 @@ function resizeColumnSlice<T>(list: T[], counts: number[], column: number, count
   return [...list.slice(0, start), ...resized, ...list.slice(start + counts[column])];
 }
 
+const LOCK_STORAGE_KEY = 'workshop.drawers.lockedHeight';
+
+/** The last height locked in this browser, so every cabinet in a room starts from it. */
+function rememberedLock(): string {
+  try { return localStorage.getItem(LOCK_STORAGE_KEY) ?? ''; } catch { return ''; }
+}
+
+/**
+ * Under a height lock, an overall-height design's case is sized so the work surface lands
+ * on the locked height whatever the top is. (Typed fronts are reconciled in the form instead;
+ * a desk takes the locked height as its own.)
+ */
+function holdHeight(c: DrawerConfig | null): DrawerConfig | null {
+  if (!c || c.lockedHeight === undefined || c.desk?.enabled || c.frontHeights || c.columns?.some(col => col.frontHeights)) return c;
+  const p = buildDrawerPlan(c);
+  return { ...c, height: c.lockedHeight - (workSurfaceHeight(p) - p.overallHeight) };
+}
+
 function readStoredForm(): FormState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -503,8 +525,15 @@ function toConfig(form: FormState): { config: DrawerConfig | null; fieldErrors: 
   };
   const fronts = form.heightMode === 'fronts';
   const thickness = num('thickness');
+  // Height lock (floor-standing only): the work surface is held at this height.
+  let lockedHeight: number | undefined;
+  if (form.heightLock && (form.mount ?? 'floor') === 'floor') {
+    const v = parseLength((form.lockedHeight ?? '').trim(), form.units);
+    if (v === null || v < 6) fieldErrors.lockedHeight = 'Enter the height to hold, e.g. 30';
+    else lockedHeight = v;
+  }
   const desk = form.desk
-    ? { enabled: true, layout: form.deskLayout, width: num('deskWidth'), height: num('deskHeight'), depth: num('deskDepth'), topLayers: form.deskTopLayers, openEnd: form.deskOpenEnd ?? 'legs', ...(form.deskGrommets ? { grommets: form.deskGrommets } : {}) }
+    ? { enabled: true, layout: form.deskLayout, width: num('deskWidth'), height: lockedHeight ?? num('deskHeight'), depth: num('deskDepth'), topLayers: form.deskTopLayers, openEnd: form.deskOpenEnd ?? 'legs', ...(form.deskGrommets ? { grommets: form.deskGrommets } : {}) }
     : undefined;
   const blind = form.blind ? { side: form.blindSide ?? 'right', width: num('blindWidth') } : undefined;
   const outlet = form.outlet ? { height: num('outletHeight') } : undefined;
@@ -519,6 +548,7 @@ function toConfig(form: FormState): { config: DrawerConfig | null; fieldErrors: 
   const config: DrawerConfig = {
     units: form.units,
     thickness,
+    ...(lockedHeight !== undefined ? { lockedHeight } : {}),
     width: num('width'),
     // Under a desk the units are as tall as the space beneath the top.
     // Under a desk top, or an existing desk, the unit is as tall as the space beneath it.
@@ -694,7 +724,6 @@ export default function DrawerBuilder() {
   const [hasPrevious, setHasPrevious] = useState(false);
   const [library, setLibrary] = useState<LibraryDrawerDesign[]>([]);
   const [addingToProject, setAddingToProject] = useState(false);
-  const [showGuide, setShowGuide] = useState(false);
   const formRef = useRef(form);
   formRef.current = form;
   const demo = isDemoMode();
@@ -709,9 +738,49 @@ export default function DrawerBuilder() {
     try { localStorage.setItem(VIEW_STORAGE_KEY, view); } catch { /* convenience only */ }
   }, [view]);
 
-  const { config, fieldErrors } = useMemo(() => toConfig(form), [form]);
+  const { config: formConfig, fieldErrors } = useMemo(() => toConfig(form), [form]);
+  const config = useMemo(() => holdHeight(formConfig), [formConfig]);
   const spec = slideSpec(form.slideType);
   const plan = useMemo(() => (config ? buildDrawerPlan(config) : null), [config]);
+  const lockOn = !!form.heightLock && (form.mount ?? 'floor') === 'floor';
+  const surface = plan ? workSurfaceHeight(plan) : null;
+  const lastFrontEdit = useRef<{ column: number; index: number } | null>(null);
+  // Typed fronts under a height lock: when anything moves the work surface off the locked
+  // height, the bottom front of each column takes up the difference (or the one above it,
+  // when the bottom one was just typed). Runs straight after the edit, so it undoes with it.
+  useEffect(() => {
+    if (!lockOn || form.heightMode !== 'fronts' || !plan || !config || config.lockedHeight === undefined || surface === null) return;
+    const target = config.lockedHeight - (plan.desk ? plan.desk.topThickness : surface - plan.overallHeight);
+    const multi = form.columns > 1;
+    // The front just typed is spared once; after that the bottom drawer absorbs again.
+    const last = lastFrontEdit.current;
+    lastFrontEdit.current = null;
+    const lists = multi ? form.columnFronts.slice(0, form.columns) : [form.frontHeights.slice(0, form.drawers)];
+    let changed = false;
+    const next = lists.map((list, c) => {
+      const values = list.map(v => parseLength(v.trim(), units));
+      if (values.length === 0 || values.some(v => v === null)) return list;
+      const delta = target - overallFromFronts(values as number[], config);
+      if (Math.abs(delta) < 1 / 64) return list;
+      let k = values.length - 1;
+      if (last && last.column === c && last.index === k && k > 0) k -= 1;
+      const value = values[k]! + delta;
+      if (value < 1) return list;
+      const field = lengthToField(value, units);
+      if (field === list[k]) return list;
+      changed = true;
+      return list.map((v, i) => (i === k ? field : v));
+    });
+    if (!changed) return;
+    setForm(prev => (multi
+      ? { ...prev, columnFronts: [...next, ...prev.columnFronts.slice(next.length)] }
+      : { ...prev, frontHeights: [...next[0], ...prev.frontHeights.slice(next[0].length)] }));
+    // plan stands in for everything the work surface depends on.
+  }, [plan, lockOn]);
+  useEffect(() => {
+    if (!lockOn || config?.lockedHeight === undefined || !form.lockedHeight) return;
+    try { localStorage.setItem(LOCK_STORAGE_KEY, form.lockedHeight); } catch { /* convenience only */ }
+  }, [lockOn, config?.lockedHeight, form.lockedHeight]);
   const valid = plan !== null && plan.errors.length === 0;
   // Desktop workbench: the settings and preview fill the window below the page header.
   const layoutRef = useRef<HTMLDivElement>(null);
@@ -800,6 +869,8 @@ export default function DrawerBuilder() {
     };
     if (axis === 'width') field('width', extent.width);
     else if (axis === 'depth') field('depth', extent.depth);
+    // Under a height lock, the height label moves the lock itself.
+    else if (lockOn) update({ lockedHeight: lengthToField(Math.max(inches, 6), units) });
     else field('height', plan.totalHeight + plan.lift);
   };
 
@@ -1144,6 +1215,7 @@ export default function DrawerBuilder() {
 
   const setColumnFront = (column: number, index: number, value: string) => {
     setCopyStatus('');
+    lastFrontEdit.current = { column, index };
     setForm(prev => ({ ...prev, columnFronts: prev.columnFronts.map((list, c) => (c === column ? list.map((v, i) => (i === index ? value : v)) : list)) }));
   };
 
@@ -1217,6 +1289,7 @@ export default function DrawerBuilder() {
 
   const setFront = (index: number, value: string) => {
     setCopyStatus('');
+    lastFrontEdit.current = { column: 0, index };
     setForm(prev => ({ ...prev, frontHeights: prev.frontHeights.map((v, i) => (i === index ? value : v)) }));
   };
 
@@ -1506,7 +1579,9 @@ export default function DrawerBuilder() {
                 ) : (
                   <>
                     <Stat label={plan.run ? 'Wall run' : 'Overall width'} value={fmt(plan.run ? plan.run.width : plan.blind ? plan.blind.totalWidth : plan.overallWidth)} />
-                    <Stat label={plan.bookcase ? 'Height with bookcase' : plan.countertop ? 'Height with countertop' : 'Overall height'} value={fmt(plan.bookcase || plan.run || plan.countertop ? plan.totalHeight : plan.overallHeight)} />
+                    {lockOn && surface !== null
+                      ? <Stat label="Height · locked" value={fmt(surface)} />
+                      : <Stat label={plan.bookcase ? 'Height with bookcase' : plan.countertop ? 'Height with countertop' : 'Overall height'} value={fmt(plan.bookcase || plan.run || plan.countertop ? plan.totalHeight : plan.overallHeight)} />}
                     <Stat label="Overall depth" value={fmt(plan.overallDepth)} />
                   </>
                 )}
@@ -1615,7 +1690,7 @@ export default function DrawerBuilder() {
                 hint={plan && plan.slideLength > 0 ? `Fits ${fmt(plan.slideLength)} slides` : 'Fronts included'}
                 onChange={depth => update({ depth })}
               />
-              {form.heightMode === 'overall' && !form.desk && form.mount !== 'under-desk' && (
+              {form.heightMode === 'overall' && !form.desk && form.mount !== 'under-desk' && !lockOn && (
                 <LengthField
                   unit={units}
                   label="Overall height"
@@ -1626,7 +1701,40 @@ export default function DrawerBuilder() {
                 />
               )}
             </div>
-            {(form.heightMode !== 'overall' || form.desk || form.mount === 'under-desk') && (
+            <div className="shelf-height-mode drawer-height-lock" data-part="height-lock">
+              <Toggle
+                label="Lock the height"
+                checked={lockOn}
+                disabledReason={form.mount === 'wall'
+                  ? 'A wall-hung cabinet is placed by where it hangs. Lock the height on floor-standing cabinets.'
+                  : form.mount === 'under-desk' ? 'Under a desk the height comes from the desk it fits beneath.' : undefined}
+                hint="Holds the work surface — the countertop or desk top, or else the top of the case — at one height while you change the top, the base or the drawers. Lock every cabinet in a room to the same height."
+                onChange={on => update(on
+                  ? { heightLock: true, lockedHeight: form.lockedHeight || rememberedLock() || lengthToField(surface ?? 30, units) }
+                  : { heightLock: false })}
+              />
+              {lockOn && (
+                <>
+                  <LengthField
+                    unit={units}
+                    label={plan?.desk ? 'Desk top at' : plan && (plan.countertop || plan.run || plan.bookcase?.countertop) ? 'Countertop at' : 'Top of the case at'}
+                    value={form.lockedHeight ?? ''}
+                    error={fieldErrors.lockedHeight}
+                    onChange={lockedHeight => update({ lockedHeight })}
+                  />
+                  {plan && config?.lockedHeight !== undefined && (
+                    <small className={surface !== null && Math.abs(surface - config.lockedHeight) > 1 / 64 ? 'is-warning' : undefined}>
+                      {surface !== null && Math.abs(surface - config.lockedHeight) > 1 / 64
+                        ? `It can’t hold ${fmt(config.lockedHeight)} right now — the drawers come to ${fmt(surface)}. Make a front smaller or use “Make equal”.`
+                        : form.heightMode === 'fronts'
+                          ? `Floor to the top, ${fmt(config.lockedHeight)}. Change a front and the bottom drawer in its column takes up the difference.`
+                          : `Floor to the top, ${fmt(config.lockedHeight)}: a ${fmt(plan.desk ? plan.desk.height - plan.desk.topThickness : plan.overallHeight)} case${surface !== null && !plan.desk && surface - plan.overallHeight > 1 / 64 ? ` under a ${fmt(surface - plan.overallHeight)} top` : plan.desk ? ` under a ${fmt(plan.desk.topThickness)} top` : ''}. The drawers share what’s left.`}
+                    </small>
+                  )}
+                </>
+              )}
+            </div>
+            {!lockOn && (form.heightMode !== 'overall' || form.desk || form.mount === 'under-desk') && (
               <p className="shelf-group-note">
                 Overall height{plan ? ` ${fmt(plan.overallHeight)}` : ''}: {form.heightMode !== 'overall' ? 'the fronts add up to it (under Drawers & doors)'
                   : form.desk ? 'set by the desk height (under Built-ins)' : 'sized to fit under your desk (under Base)'}.
@@ -2158,8 +2266,8 @@ export default function DrawerBuilder() {
                 <div className="shelf-field-grid">
                   <LengthField unit={units} label="Desk width" value={form.deskWidth} error={fieldErrors.deskWidth}
                     hint={plan?.desk ? `${fmt(Math.max(plan.desk.knee, 0))} to sit in ${form.deskLayout === 'both' ? 'between the units' : `beside the unit, inside the ${form.deskOpenEnd === 'panel' ? 'end panel' : form.deskOpenEnd === 'ledger' ? 'ledger' : 'legs'}`}` : undefined} onChange={deskWidth => update({ deskWidth })} />
-                  <LengthField unit={units} label="Desk height" value={form.deskHeight} error={fieldErrors.deskHeight}
-                    hint={plan?.desk ? `Units ${fmt(plan.desk.height - plan.desk.topThickness)} tall` : 'Floor to the top; 29–30″ is typical.'} onChange={deskHeight => update({ deskHeight })} />
+                  <LengthField unit={units} label="Desk height" value={lockOn ? form.lockedHeight ?? '' : form.deskHeight} error={lockOn ? undefined : fieldErrors.deskHeight} disabled={lockOn}
+                    hint={lockOn ? 'Held by the height lock (under Size).' : plan?.desk ? `Units ${fmt(plan.desk.height - plan.desk.topThickness)} tall` : 'Floor to the top; 29–30″ is typical.'} onChange={deskHeight => update({ deskHeight })} />
                   <LengthField unit={units} label="Desk depth" value={form.deskDepth} error={fieldErrors.deskDepth} onChange={deskDepth => update({ deskDepth })} />
                 </div>
                 {plan?.desk && plan.desk.knee < 24 && (
@@ -2582,22 +2690,17 @@ export default function DrawerBuilder() {
                 <Button variant="ghost" onClick={() => void printPacket()} disabled={packetBusy}>
                   {packetBusy ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Printer size={16} aria-hidden="true" />} Print build packet
                 </Button>
-                <Button variant={showGuide ? 'secondary' : 'primary'} onClick={() => setShowGuide(open => !open)} aria-expanded={showGuide} aria-controls="drawer-guide">
-                  <BookOpen size={16} aria-hidden="true" /> {showGuide ? 'Hide guide' : 'Show build guide'}
-                </Button>
               </div>
             </header>
-            {showGuide && (
-              <div id="drawer-guide">
-                <DrawerBuildGuide
-                  plan={plan}
-                  config={config}
-                  units={units}
-                  title={source?.title}
-                  progress={{ done: guideDone, onChange: saveGuideDone, status: source?.kind === 'project' ? 'saved in this browser — open the project to track it there' : 'saved in this browser' }}
-                />
-              </div>
-            )}
+            <div id="drawer-guide">
+              <DrawerBuildGuide
+                plan={plan}
+                config={config}
+                units={units}
+                title={source?.title}
+                progress={{ done: guideDone, onChange: saveGuideDone, status: source?.kind === 'project' ? 'saved in this browser — open the project to track it there' : 'saved in this browser' }}
+              />
+            </div>
           </section>
             </>
           )}

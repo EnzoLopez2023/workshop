@@ -195,6 +195,18 @@ export function finishColors(finish: DrawerFinish | undefined): SolidColors {
   };
 }
 
+/**
+ * Floor to the work surface: the desk top, a countertop (on this cabinet, a wall run or under
+ * a bookcase), or else the top of the case. The height a height lock holds.
+ */
+export function workSurfaceHeight(plan: Pick<DrawerPlan, 'overallHeight' | 'countertop' | 'desk' | 'run' | 'bookcase'>): number {
+  if (plan.desk) return plan.desk.height;
+  if (plan.run) return plan.run.countertop.y1;
+  if (plan.countertop) return plan.countertop.y1;
+  if (plan.bookcase?.countertop) return plan.bookcase.y0;
+  return plan.overallHeight;
+}
+
 export interface DrawerConfig {
   /** Case and drawer-front plywood. */
   thickness: number;
@@ -202,6 +214,11 @@ export interface DrawerConfig {
   width: number;
   /** Overall height including feet or casters. Ignored when `frontHeights` is set. */
   height: number;
+  /**
+   * Height lock: the work surface (countertop or desk top, else the case top) is held this
+   * far off the floor, and the case and fronts follow it. Saved so a set of cabinets match.
+   */
+  lockedHeight?: number;
   /** Overall depth, drawer fronts included. */
   depth: number;
   /** Total drawers (across every column). */
@@ -2872,6 +2889,7 @@ export function readSavedDrawerDesign(raw: unknown): SavedDrawerDesign | null {
     heightMode,
     config: {
       thickness, width, height, depth, drawers,
+      ...(num(c.lockedHeight, 6, 120) !== null ? { lockedHeight: num(c.lockedHeight, 6, 120)! } : {}),
       frontHeights,
       gap: num(c.gap, 0, 1) ?? 1 / 8,
       // Designs saved before inset fronts existed were overlay.
@@ -3200,6 +3218,9 @@ export interface DrawerDesignFields {
   finishCase: string;
   /** A wood countertop or desk top; '' or absent paints it like the case. */
   finishTop?: TopWood | '';
+  /** Hold the work surface at `lockedHeight` while the rest of the design changes. */
+  heightLock?: boolean;
+  lockedHeight?: string;
   /** Printer bed in mm, as typed. */
   gridfinityBed: string;
   /** 1 for a single stack; 2–4 for columns side by side. */
@@ -3331,6 +3352,8 @@ export function drawerDesignToFields(saved: SavedDrawerDesign): DrawerDesignFiel
     finishFront: c.finish?.front ?? DEFAULT_FINISH.front,
     finishCase: c.finish?.case ?? DEFAULT_FINISH.case,
     finishTop: c.finish?.top ?? '',
+    heightLock: c.lockedHeight !== undefined,
+    lockedHeight: c.lockedHeight !== undefined ? L(c.lockedHeight) : '',
     gridfinityBed: String(c.gridfinityBed ?? 256),
     columns: cols.length,
     columnWidthMode: cols.some(x => x.width) ? 'custom' : 'equal',

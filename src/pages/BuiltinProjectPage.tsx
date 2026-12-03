@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, Box, Copy, ExternalLink, LayoutGrid, MapPin, Pencil, Plus, RotateCcw, RotateCw, Trash2, Undo2,
+  AlertTriangle, ArrowLeft, Box, Copy, ExternalLink, LayoutGrid, MapPin, Pencil, Plus, RotateCcw, RotateCw, Trash2, Undo2,
 } from 'lucide-react';
 import { Button, IconButton, PageFrame, PageHeader, SegmentedControl, StatePanel } from '../components/ui';
 import RoomEditor from '../components/RoomEditor';
@@ -12,7 +12,7 @@ import {
   updateBuiltinCabinet, updateBuiltinProject,
 } from '../services/api';
 import { isDemoMode } from '../demo/demoMode';
-import { buildDrawerPlan, deskSolids, drawerSolids, finishColors, readSavedDrawerDesign, runFootprint, runFootprintRects, runSolids } from '../lib/drawerUnit';
+import { buildDrawerPlan, deskSolids, drawerSolids, finishColors, workSurfaceHeight, readSavedDrawerDesign, runFootprint, runFootprintRects, runSolids } from '../lib/drawerUnit';
 import { drawerThumbnailDataUrl } from '../lib/drawerTemplates';
 import { formatLength, type LengthUnit, type Solid, type SolidColors } from '../lib/shelving';
 import {
@@ -42,6 +42,9 @@ interface CabinetModel {
   thumb: string;
   summary: string;
   wallHung: boolean;
+  /** Floor to the work surface (countertop, desk top or case top), and whether the design locks it. */
+  surface: number;
+  locked: boolean;
   colors: SolidColors;
   units: LengthUnit;
 }
@@ -62,8 +65,10 @@ function buildModel(raw: unknown): CabinetModel | null {
     outline: runFootprint(plan),
     pieces: runFootprintRects(plan),
     thumb: drawerThumbnailDataUrl(plan, saved.config.pull, 96, saved.config.finish?.front),
-    summary: `${f(width)} W × ${f(box.maxZ - box.minZ)} D × ${f(plan.totalHeight)} H${plan.mount === 'wall' ? ` · hung ${f(plan.lift)} up` : ''}`,
+    summary: `${f(width)} W × ${f(box.maxZ - box.minZ)} D × ${f(plan.totalHeight)} H${plan.mount === 'wall' ? ` · hung ${f(plan.lift)} up` : ` · top at ${f(workSurfaceHeight(plan))}${saved.config.lockedHeight !== undefined ? ' (locked)' : ''}`}`,
     wallHung: plan.mount === 'wall',
+    surface: workSurfaceHeight(plan),
+    locked: saved.config.lockedHeight !== undefined,
     colors: finishColors(saved.config.finish),
     units: saved.units,
   };
@@ -170,6 +175,18 @@ export default function BuiltinProjectPage() {
     }
     return labels;
   }, [project?.cabinets]);
+
+  // Floor-standing cabinets in one room should share a work-surface height; list them when they don't.
+  const heightMismatch = useMemo(() => {
+    const groups = new Map<number, string[]>();
+    for (const c of project?.cabinets ?? []) {
+      const model = models.get(c.design_id);
+      if (!model || model.wallHung) continue;
+      const key = Math.round(model.surface * 32) / 32;
+      groups.set(key, [...(groups.get(key) ?? []), labelFor.get(c.id) ?? c.design.name]);
+    }
+    return groups.size > 1 ? [...groups.entries()].sort((a, b) => a[0] - b[0]) : null;
+  }, [project?.cabinets, models, labelFor]);
 
   const planCabinets: PlanCabinet[] = useMemo(() => (project?.cabinets ?? []).flatMap(c => {
     const model = models.get(c.design_id);
@@ -385,6 +402,17 @@ export default function BuiltinProjectPage() {
                     </li>
                   );
                 })}
+              </ul>
+            )}
+            {heightMismatch && (
+              <ul className="shelf-warnings builtin-height-warning" role="status">
+                <li>
+                  <AlertTriangle size={16} aria-hidden="true" />
+                  <span>
+                    The tops aren’t all at one height: {heightMismatch.map(([h, names]) => `${fmt(h)} (${names.join(', ')})`).join('; ')}.
+                    {' '}Open each design and turn on <strong>Lock the height</strong> (under Size) at the same height.
+                  </span>
+                </li>
               </ul>
             )}
             {cabinets.length > 0 && (

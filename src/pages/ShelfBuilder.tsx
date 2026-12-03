@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle, ArrowLeft, Redo2, Undo2, GitCompare, Layers, Focus, BookOpen, Check, ChevronDown, Clipboard, FolderOpen, Library, Loader2, Save, FolderPlus, Printer, RotateCcw,
+  AlertCircle, ArrowLeft, Redo2, Undo2, GitCompare, Layers, Focus, Check, ChevronDown, Clipboard, FolderOpen, Library, Loader2, Save, FolderPlus, Printer, RotateCcw,
 } from 'lucide-react';
 import { Button, PageFrame, SegmentedControl } from '../components/ui';
 import { DimH, DimV, InspectorSection, IssuesPanel, LengthField, Stat, Stepper, ThicknessSelect, Toggle } from '../components/builderControls';
@@ -407,7 +407,6 @@ export default function ShelfBuilder() {
   const [copyStatus, setCopyStatus] = useState('');
   const [view, setView] = useState<PreviewMode>(readStoredView);
   const [addingToProject, setAddingToProject] = useState(false);
-  const [showGuide, setShowGuide] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   /** Where the design on screen came from: a project, a saved library design, or a template. */
   const [storedSource] = useState(readStoredSource);
@@ -1542,22 +1541,10 @@ export default function ShelfBuilder() {
                 <h2 id="shelf-guide-title">Build guide</h2>
                 <p>Step-by-step instructions with an illustration of every stage, using this design’s measurements.</p>
               </div>
-              <div className="shelf-section-actions">
-                <Button
-                  variant={showGuide ? 'secondary' : 'primary'}
-                  onClick={() => setShowGuide(open => !open)}
-                  aria-expanded={showGuide}
-                  aria-controls="shelf-guide"
-                >
-                  <BookOpen size={16} aria-hidden="true" /> {showGuide ? 'Hide guide' : 'Show build guide'}
-                </Button>
-              </div>
             </header>
-            {showGuide && (
-              <div id="shelf-guide">
-                <ShelfBuildGuide plan={plan} config={config!} units={units} title={source?.title} />
-              </div>
-            )}
+            <div id="shelf-guide">
+              <ShelfBuildGuide plan={plan} config={config!} units={units} title={source?.title} />
+            </div>
           </section>
 
             </>
