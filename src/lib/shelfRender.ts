@@ -3,7 +3,7 @@
 // stays out of the main bundle.
 
 import * as THREE from 'three';
-import type { Solid, SolidKind } from './shelving';
+import type { Solid, SolidColors, SolidKind } from './shelving';
 import type { GuideScene } from './buildGuide';
 
 // Plywood face tones; edges get a drafting-ink outline so parts read at any angle.
@@ -103,7 +103,7 @@ export interface GuideRenderInput {
   onProgress?: (done: number, total: number) => void;
   signal?: { cancelled: boolean };
   /** Finish colours that replace the plywood tones for some kinds of part. */
-  colors?: Partial<Record<SolidKind, number>>;
+  colors?: SolidColors;
 }
 
 const VIEW_DIRECTIONS: Record<GuideScene['view'], THREE.Vector3> = {
@@ -166,7 +166,7 @@ export async function renderGuideScenes(input: GuideRenderInput): Promise<string
       const exploded = scene.view === 'exploded';
       const makeMesh = (solid: Solid, highlighted: boolean, geometry: THREE.BufferGeometry) => {
         const marking = solid.kind === 'groove' || solid.kind === 'pinhole';
-        const base = input.colors?.[solid.kind] ?? SOLID_COLORS[solid.kind];
+        const base = (solid.worktop ? input.colors?.top : undefined) ?? input.colors?.[solid.kind] ?? SOLID_COLORS[solid.kind];
         const color = marking ? SOLID_COLORS[solid.kind] : highlighted ? HIGHLIGHT_COLOR : base;
         const door = solid.kind === 'door' && !solid.opaque;
         const mesh = new THREE.Mesh(geometry, material(`surface-${color}-${door ? 'door' : 'solid'}`, () => {

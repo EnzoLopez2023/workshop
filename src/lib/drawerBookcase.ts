@@ -479,7 +479,7 @@ export function bookcaseSolids(bp: BookcasePlan, width: number, caseDepth: numbe
   }
   if (bp.countertop) {
     const c = bp.countertop;
-    out.push({ ...box('Countertop', c, 'shelf'), explode: [0, spread, 0] });
+    out.push({ ...box('Countertop', c, 'shelf'), explode: [0, spread, 0], worktop: true });
   }
   if (bp.cap) out.push({ ...box('Bookcase top cap', bp.cap), explode: [0, spread * 3, 0] });
   if (bp.crown) {

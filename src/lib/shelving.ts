@@ -819,7 +819,12 @@ export interface SolidMotion {
   swing?: { pivot: [number, number]; angle: number };
   /** Doors are drawn see-through so what's behind reads; finished (styled) doors are drawn solid. */
   opaque?: boolean;
+  /** A countertop or desk top: a wood top finish draws it in that wood's grain. */
+  worktop?: boolean;
 }
+
+/** Finish colours by kind of part; `top` is a wood colour that worktops are drawn in, with grain. */
+export type SolidColors = Partial<Record<SolidKind, number>> & { top?: number };
 
 export type Solid = SolidMotion & (
   | {

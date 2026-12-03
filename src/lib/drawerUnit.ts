@@ -23,6 +23,7 @@ import {
   type ProjectCutItemInput,
   type ShelfPart,
   type Solid,
+  type SolidColors,
   type SolidKind,
   pocketsPerEnd,
   pocketScrewLength,
@@ -154,11 +155,23 @@ export interface DrawerLoadCheck {
   sags: boolean;
 }
 
-/** Finish colours as #rrggbb. */
+/** Finish colours as #rrggbb; `top` is a wood species id for the countertop or desk top. */
 export interface DrawerFinish {
   front: string;
   case: string;
+  /** Without it, the top is painted like the case. */
+  top?: TopWood;
 }
+
+/** Clear-finished hardwood tops, with the colour they read as under oil or poly. */
+export const TOP_WOODS = [
+  { id: 'walnut', label: 'American walnut', noun: 'American walnut', hex: '#5e3b27' },
+  { id: 'white-oak', label: 'White oak', noun: 'white oak', hex: '#c09466' },
+  { id: 'cherry', label: 'Cherry', noun: 'cherry', hex: '#9c5a3a' },
+  { id: 'maple', label: 'Hard maple', noun: 'hard maple', hex: '#e0c497' },
+] as const;
+
+export type TopWood = typeof TOP_WOODS[number]['id'];
 
 export const FINISH_COLORS = [
   { id: 'white', label: 'White (ALEX)', hex: '#f4f1ea' },
@@ -171,11 +184,15 @@ export const FINISH_COLORS = [
 
 export const DEFAULT_FINISH: DrawerFinish = { front: '#f4f1ea', case: '#d8b98c' };
 
-/** The finish as 3D colour overrides: fronts, and the case, back and desk top. */
-export function finishColors(finish: DrawerFinish | undefined): Partial<Record<SolidKind, number>> {
+/** The finish as 3D colour overrides: fronts, and the case, back and desk top — or a wood top. */
+export function finishColors(finish: DrawerFinish | undefined): SolidColors {
   if (!finish) return {};
   const hex = (c: string) => parseInt(c.slice(1), 16);
-  return { 'drawer-front': hex(finish.front), door: hex(finish.front), case: hex(finish.case), back: hex(finish.case) };
+  const wood = TOP_WOODS.find(w => w.id === finish.top);
+  return {
+    'drawer-front': hex(finish.front), door: hex(finish.front), case: hex(finish.case), back: hex(finish.case),
+    ...(wood ? { top: hex(wood.hex) } : {}),
+  };
 }
 
 export interface DrawerConfig {
@@ -2162,7 +2179,7 @@ export function drawerSolids(plan: DrawerPlan, config: DrawerConfig): Solid[] {
   }
   if (plan.countertop) {
     const ct = plan.countertop;
-    solids.push({ ...box('Countertop', 'shelf', [ct.x0, ct.y0, ct.z0], [ct.x1, ct.y1, ct.z1]), explode: [0, spread * 1.8, 0] });
+    solids.push({ ...box('Countertop', 'shelf', [ct.x0, ct.y0, ct.z0], [ct.x1, ct.y1, ct.z1]), explode: [0, spread * 1.8, 0], worktop: true });
   }
   if (plan.bookcase) solids.push(...swingBookcaseDoors(styleBookcaseDoors(bookcaseSolids(plan.bookcase, W, cd, T), plan.bookcase.shelfPlan.doors, doorView(config)), plan.bookcase.shelfPlan.doors));
   if (plan.mount === 'under-desk') {
@@ -2404,7 +2421,7 @@ export function deskSolids(plan: DrawerPlan, config: DrawerConfig, prefix = fals
     }
   });
   const H = plan.overallHeight;
-  out.push({ name: 'Desk top', kind: 'case', shape: 'box', min: [0, H, plan.caseDepth - dk.depth], max: [dk.width, H + dk.topThickness, plan.caseDepth], explode: [0, Math.max(dk.width, H) / 8, 0] });
+  out.push({ name: 'Desk top', kind: 'case', shape: 'box', min: [0, H, plan.caseDepth - dk.depth], max: [dk.width, H + dk.topThickness, plan.caseDepth], explode: [0, Math.max(dk.width, H) / 8, 0], worktop: true });
   dk.grommets.forEach((g, i) => out.push(grommetSolid(`Desk grommet ${i + 1}`, g.x, g.z, H + dk.topThickness, [0, Math.max(dk.width, H) / 8, 0])));
   // The open end of a one-unit desk: two legs, or an end panel and a back rail.
   const end = dk.openEnd;
@@ -2600,7 +2617,7 @@ export function runSolids(plan: DrawerPlan, config: DrawerConfig): Solid[] {
   }
   run.grommets.forEach((g, i) => out.push(grommetSolid(`Run grommet ${i + 1}`, g.x, g.z, run.countertop.y1, [0, spread, 0])));
   const ct = run.countertop;
-  out.push(box('Run countertop', 'shelf', [ct.x0, ct.y0, ct.z0], [ct.x1, ct.y1, ct.z1], [0, spread, 0]));
+  out.push({ ...box('Run countertop', 'shelf', [ct.x0, ct.y0, ct.z0], [ct.x1, ct.y1, ct.z1], [0, spread, 0]), worktop: true });
   for (const fl of run.fillers) {
     const z0 = plan.frontInset > 0 ? 0 : -T;
     out.push(box(`Filler ${fl.side}`, 'case', [fl.x, 0, z0], [fl.x + fl.width, plan.overallHeight, z0 + T], [fl.side === 'left' ? -spread : spread, 0, 0]));
@@ -2764,7 +2781,7 @@ function returnSolids(plan: DrawerPlan, config: DrawerConfig, unit: Solid[], spr
   out.push(along('Corner filler', 'case', cn.cornerFiller.x, cn.cornerFiller.x + cn.cornerFiller.width, 0, H, fz[0], fz[1]));
   if (cn.filler && cn.filler.width > 0) out.push(along('Return filler', 'case', cn.filler.x, cn.filler.x + cn.filler.width, 0, H, fz[0], fz[1], [spread, 0, 0]));
   const ct = cn.countertop;
-  out.push(along('Return countertop', 'shelf', ct.x0, ct.x1, ct.y0, ct.y1, ct.z0, ct.z1, [0, spread, 0]));
+  out.push({ ...along('Return countertop', 'shelf', ct.x0, ct.x1, ct.y0, ct.y1, ct.z0, ct.z1, [0, spread, 0]), worktop: true });
   cn.grommets.forEach((u, i) => {
     const r = CORD_GROMMET / 2;
     const z = cd - RUN_GROMMET.fromBack;
@@ -2991,7 +3008,8 @@ function readFinish(raw: unknown): DrawerFinish | undefined {
   const hex = (x: unknown) => (typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x) ? x : null);
   const front = hex(v.front);
   const body = hex(v.case);
-  return front && body ? { front, case: body } : undefined;
+  const top = TOP_WOODS.find(w => w.id === v.top)?.id;
+  return front && body ? { front, case: body, ...(top ? { top } : {}) } : undefined;
 }
 
 function readInsert(raw: unknown): DrawerInsert | null {
@@ -3180,6 +3198,8 @@ export interface DrawerDesignFields {
   load: DrawerLoad;
   finishFront: string;
   finishCase: string;
+  /** A wood countertop or desk top; '' or absent paints it like the case. */
+  finishTop?: TopWood | '';
   /** Printer bed in mm, as typed. */
   gridfinityBed: string;
   /** 1 for a single stack; 2–4 for columns side by side. */
@@ -3310,6 +3330,7 @@ export function drawerDesignToFields(saved: SavedDrawerDesign): DrawerDesignFiel
     load: c.load ?? 'medium',
     finishFront: c.finish?.front ?? DEFAULT_FINISH.front,
     finishCase: c.finish?.case ?? DEFAULT_FINISH.case,
+    finishTop: c.finish?.top ?? '',
     gridfinityBed: String(c.gridfinityBed ?? 256),
     columns: cols.length,
     columnWidthMode: cols.some(x => x.width) ? 'custom' : 'equal',

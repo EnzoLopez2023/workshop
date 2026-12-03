@@ -7842,16 +7842,59 @@ tbody td {
   gap: 4px;
 }
 
-.drawer-inserts {
+/* What goes in each opening: one short list per column, a numbered row per opening. */
+.drawer-positions {
   display: grid;
   gap: 10px;
 }
 
+.drawer-positions > small {
+  color: var(--color-muted);
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+.drawer-position-group {
+  display: grid;
+  gap: 4px;
+}
+
+.drawer-position-group-title {
+  color: var(--color-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.drawer-inserts {
+  display: grid;
+  gap: 4px;
+}
+
 .drawer-insert-row {
   display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1fr);
+  grid-template-columns: 1.6rem minmax(0, 1fr);
   align-items: center;
-  gap: 6px 10px;
+  gap: 4px 8px;
+}
+
+.drawer-insert-row > select {
+  width: 100%;
+  min-width: 0;
+}
+
+.drawer-insert-index {
+  display: grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  background: var(--color-recessed);
+  color: var(--color-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .drawer-insert-row > small,
@@ -7860,10 +7903,19 @@ tbody td {
 }
 
 .drawer-insert-grid {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 4px;
+}
+
+.drawer-insert-grid > select {
+  min-width: 0;
+}
+
+.drawer-insert-grid > :last-child:nth-child(3) {
+  grid-column: 1 / -1;
 }
 
 .drawer-jigs {
@@ -7897,6 +7949,25 @@ tbody td {
 .drawer-swatch.is-custom {
   overflow: hidden;
   background: conic-gradient(#e66, #ec6, #6c6, #6ce, #66e, #e6e, #e66);
+}
+
+.wood-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wood-chip-swatch {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 1px solid var(--color-divider-strong);
+  border-radius: 50%;
+}
+
+/* A hint of grain: fine darker streaks over the wood's colour. */
+.wood-chip-swatch.is-wood {
+  background-image: repeating-linear-gradient(8deg, rgb(0 0 0 / 0.22) 0 1px, transparent 1px 3px, rgb(0 0 0 / 0.1) 3px 4px, transparent 4px 6px);
 }
 
 .drawer-swatch.is-custom input {
@@ -7969,9 +8040,6 @@ tbody td {
   gap: 12px;
 }
 
-.drawer-insert-row .form-field-label {
-  overflow-wrap: anywhere;
-}
 
 .drawer-jig-stage h4 {
   margin: 16px 0 8px;
@@ -8891,6 +8959,11 @@ tbody td {
 .builtin-room-fields {
   display: grid;
   gap: 16px;
+}
+
+/* Cards on a built-in project page hold their content off the border. */
+.builtin-project-page .card {
+  padding: 18px 20px;
 }
 
 .builtin-room-head {
@@ -10331,7 +10404,9 @@ tbody td {
 
 /* The design name and save actions sit in the top bar. */
 .wb-topbar .shelf-design-bar {
-  flex: 1 1 320px;
+  /* Sized to its content, so a long name wraps the bar onto its own row instead of crushing it. */
+  flex: 1 1 auto;
+  min-width: 0;
   flex-wrap: nowrap;
   margin: 0;
   padding: 0;
@@ -10350,7 +10425,19 @@ tbody td {
 
 .wb-topbar .shelf-design-bar-name {
   flex-wrap: nowrap;
+  min-width: 0;
   white-space: nowrap;
+}
+
+.wb-topbar .shelf-design-bar-name strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-topbar .shelf-design-bar-actions {
+  flex: none;
+  flex-wrap: nowrap;
 }
 
 .wb-topbar .shelf-design-bar .is-muted {

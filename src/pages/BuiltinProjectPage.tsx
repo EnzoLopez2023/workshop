@@ -14,7 +14,7 @@ import {
 import { isDemoMode } from '../demo/demoMode';
 import { buildDrawerPlan, deskSolids, drawerSolids, finishColors, readSavedDrawerDesign, runFootprint, runFootprintRects, runSolids } from '../lib/drawerUnit';
 import { drawerThumbnailDataUrl } from '../lib/drawerTemplates';
-import { formatLength, type LengthUnit, type Solid, type SolidKind } from '../lib/shelving';
+import { formatLength, type LengthUnit, type Solid, type SolidColors } from '../lib/shelving';
 import {
   autoPlace, cabinetBox, clampPlacement, layoutIssues, nextRotation, placedRect, placedRects, readRoom, snapPlacement,
   OPENING_LABELS, WALL_LABELS, type CabinetBox, type Placement, type Room,
@@ -42,7 +42,7 @@ interface CabinetModel {
   thumb: string;
   summary: string;
   wallHung: boolean;
-  colors: Partial<Record<SolidKind, number>>;
+  colors: SolidColors;
   units: LengthUnit;
 }
 

@@ -6,8 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Download, Eye, RotateCcw, SquareDashed } from 'lucide-react';
-import type { Solid, SolidKind } from '../lib/shelving';
+import type { Solid, SolidColors, SolidKind } from '../lib/shelving';
 import { DOOR_OPACITY, SOLID_COLORS, solidGeometry } from '../lib/shelfRender';
+import { woodTexture } from '../lib/woodTexture';
 import { WALLS, WALL_THICKNESS, wallBand, wallPieces, type CabinetBox, type Placement, type Room, type Wall } from '../lib/builtinRoom';
 
 export interface RoomCabinet {
@@ -16,7 +17,7 @@ export interface RoomCabinet {
   solids: Solid[];
   box: CabinetBox;
   placement: Placement;
-  colors?: Partial<Record<SolidKind, number>>;
+  colors?: SolidColors;
 }
 
 interface Props {
@@ -253,6 +254,15 @@ export default function RoomViewer3D({ room, cabinets, label, imageName }: Props
       }
       return m;
     };
+    const woodMaterial = (color: number) => {
+      const keyName = `wood:${color}`;
+      let m = materialCache.get(keyName);
+      if (!m) {
+        m = new THREE.MeshStandardMaterial({ map: woodTexture(color), roughness: 0.55, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+        materialCache.set(keyName, m);
+      }
+      return m;
+    };
     const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x15332e, transparent: true, opacity: 0.35 });
     for (const c of cabinets) {
       const outer = new THREE.Group();
@@ -262,7 +272,8 @@ export default function RoomViewer3D({ room, cabinets, label, imageName }: Props
       for (const solid of c.solids) {
         const geometry = solidGeometry(solid);
         const see = solid.kind === 'door' && !solid.opaque;
-        const mesh = new THREE.Mesh(geometry, material(solid.kind, c.colors?.[solid.kind] ?? SOLID_COLORS[solid.kind], see));
+        const wood = solid.worktop ? c.colors?.top : undefined;
+        const mesh = new THREE.Mesh(geometry, wood !== undefined ? woodMaterial(wood) : material(solid.kind, c.colors?.[solid.kind] ?? SOLID_COLORS[solid.kind], see));
         mesh.castShadow = !see;
         mesh.receiveShadow = true;
         mesh.name = solid.name;

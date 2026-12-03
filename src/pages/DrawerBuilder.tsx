@@ -57,6 +57,7 @@ import {
   DRAWER_LOADS,
   EXTRA_FIELD_DEFAULTS,
   FINISH_COLORS,
+  TOP_WOODS,
   BOX_CLEARANCE,
   BASE_LABELS,
   UNDER_DESK_CLEARANCE,
@@ -188,6 +189,7 @@ const DEFAULT_FORM: FormState = {
   load: 'medium',
   finishFront: DEFAULT_FINISH.front,
   finishCase: DEFAULT_FINISH.case,
+  finishTop: '',
   gridfinityBed: '256',
   columns: 1,
   columnWidthMode: 'equal',
@@ -609,7 +611,7 @@ function toConfig(form: FormState): { config: DrawerConfig | null; fieldErrors: 
     mount: form.mount,
     mountHeight: form.mount === 'floor' ? undefined : num('mountHeight'),
     cleatHeight: form.mount === 'wall' ? num('cleatHeight') : 3,
-    finish: { front: form.finishFront, case: form.finishCase },
+    finish: { front: form.finishFront, case: form.finishCase, ...(form.finishTop ? { top: form.finishTop } : {}) },
     bookcase: bookcaseFromFields(form.bookcase, (key, opts) => num(`bookcase.${key}`, opts)),
     run: runFromFields(form.run, (raw, key) => {
       const value = parseLength(raw.trim(), form.units);
@@ -759,6 +761,9 @@ export default function DrawerBuilder() {
     window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   };
   const solids = useMemo(() => (plan && config && valid ? (plan.run ? runSolids(plan, config) : plan.desk ? deskSolids(plan, config) : drawerSolids(plan, config)) : []), [plan, config, valid]);
+  // A countertop or desk top can be finished in wood rather than painted with the case.
+  const hasWorktop = solids.some(x => x.worktop);
+  const topWood = TOP_WOODS.find(w => w.id === form.finishTop);
   // The model's real footprint, so the 3D view centres and frames it (a blind side running
   // left, a corner run's return reaching forward). Context like an existing desk is left out.
   const extent = useMemo(() => {
@@ -850,6 +855,13 @@ export default function DrawerBuilder() {
   };
 
   const drawerLabel = (i: number) => plan?.drawers[i]?.label ?? `Drawer ${i + 1}`;
+  // The openings, column by column (each column's list runs top to bottom).
+  const positionGroups = form.columns > 1
+    ? form.columnDrawers.slice(0, form.columns).reduce<{ title: string | null; start: number; count: number }[]>((groups, count, c) => {
+      const prev = groups[groups.length - 1];
+      return [...groups, { title: `Column ${c + 1}`, start: prev ? prev.start + prev.count : 0, count }];
+    }, [])
+    : [{ title: null, start: 0, count: form.drawers }];
 
   const update = (patch: Partial<FormState>) => {
     setCopyStatus('');
@@ -1736,14 +1748,18 @@ export default function DrawerBuilder() {
                 Fronts {fmt(plan.drawers[0].front.height)} tall; boxes {[...new Set(plan.drawers.filter(d => !d.open).map(d => fmt(d.box.height)))].join(' and ')}.
               </p>
             )}
-            <div className="form-field">
-              <span className="form-field-label">Each position, top to bottom</span>
-              <div className="drawer-inserts">
-                {form.insertKinds.slice(0, form.drawers).map((kind, i) => {
+            <div className="drawer-positions" role="group" aria-labelledby="positions-label">
+              <span className="form-field-label" id="positions-label">What goes in each opening, top to bottom</span>
+              {positionGroups.map(group => (
+              <div className="drawer-position-group" key={group.start}>
+                {group.title && <span className="drawer-position-group-title">{group.title}</span>}
+                <div className="drawer-inserts">
+                {form.insertKinds.slice(group.start, group.start + group.count).map((kind, k) => {
+                  const i = group.start + k;
                   const type = kind === 'door' ? 'door' : kind === 'cubby' ? 'cubby' : 'drawer';
                   return (
                     <div className="drawer-insert-row" key={i} data-part={`pos:${i}`}>
-                      <span className="form-field-label" id={`position-${i}`}>{drawerLabel(i)}</span>
+                      <span className="drawer-insert-index" id={`position-${i}`} aria-label={drawerLabel(i)} title={drawerLabel(i)}>{k + 1}</span>
                       <select aria-labelledby={`position-${i}`} value={type}
                         onChange={e => setInsert(i, { insertKinds: e.target.value === 'drawer' ? 'none' : e.target.value as FormState['insertKinds'][number] })}>
                         <option value="drawer">Drawer</option>
@@ -1753,7 +1769,7 @@ export default function DrawerBuilder() {
                       {kind === 'door' && (
                         <span className="drawer-insert-grid">
                           <select aria-label={`${drawerLabel(i)} hinge`} value={form.doorHinges[i] ?? 'auto'} onChange={e => setForm(prev => ({ ...prev, doorHinges: prev.doorHinges.map((v, k) => (k === i ? e.target.value as FormState['doorHinges'][number] : v)) }))}>
-                            <option value="auto">Hinges: automatic</option>
+                            <option value="auto">Hinges: auto</option>
                             <option value="left">Hinged left</option>
                             <option value="right">Hinged right</option>
                             <option value="pair">Pair of doors</option>
@@ -1773,7 +1789,9 @@ export default function DrawerBuilder() {
                     </div>
                   );
                 })}
+                </div>
               </div>
+              ))}
               <small>A door can go over any opening — under a drawer, kitchen-style, or a whole column. Open cubbies get a fixed shelf for a floor.</small>
             </div>
             {form.insertKinds.slice(0, form.drawers).includes('cubby') && (
@@ -1923,7 +1941,7 @@ export default function DrawerBuilder() {
 
           <fieldset className="shelf-group" data-tour="fs-finish">
             <legend>Finish</legend>
-            {([['finishFront', 'Drawer fronts'], ['finishCase', 'Case and top']] as const).map(([key, label]) => (
+            {([['finishFront', 'Drawer fronts'], ['finishCase', hasWorktop ? 'Case' : 'Case and top']] as const).map(([key, label]) => (
               <div className="shelf-height-mode" key={key}>
                 <span className="form-field-label">{label}</span>
                 <div className="drawer-swatches" role="group" aria-label={`${label} colour`}>
@@ -1945,6 +1963,26 @@ export default function DrawerBuilder() {
                 </div>
               </div>
             ))}
+            {hasWorktop && (
+              <div className="shelf-height-mode">
+                <span className="form-field-label" id="top-finish-label">{plan?.desk ? 'Desk top' : 'Countertop'}</span>
+                <div className="shelf-chips" role="group" aria-labelledby="top-finish-label">
+                  <button type="button" className="shelf-chip wood-chip" aria-pressed={!form.finishTop} onClick={() => update({ finishTop: '' })}>
+                    <span className="wood-chip-swatch" style={{ background: form.finishCase }} aria-hidden="true" /> Painted
+                  </button>
+                  {TOP_WOODS.map(w => (
+                    <button key={w.id} type="button" className="shelf-chip wood-chip" aria-pressed={form.finishTop === w.id} onClick={() => update({ finishTop: w.id })}>
+                      <span className="wood-chip-swatch is-wood" style={{ backgroundColor: w.hex }} aria-hidden="true" /> {w.label}
+                    </button>
+                  ))}
+                </div>
+                <small>
+                  {topWood
+                    ? `Clear-finished ${topWood.noun}: butcher block, or ${topWood.noun}-veneer plywood with solid edging.`
+                    : 'Painted to match the case.'}
+                </small>
+              </div>
+            )}
             <p className="shelf-group-note">For the 3D view and build guide; the cost estimate counts paint or clear finish either way.</p>
           </fieldset>
 

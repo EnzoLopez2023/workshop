@@ -3,7 +3,7 @@ import { AlertTriangle, Lightbulb, Loader2, Printer, RefreshCw } from 'lucide-re
 import { Button } from './ui';
 import { toast } from 'sonner';
 import { guidePrintHtml, sheetLayoutDataUrl, svgDataUrl, type BuildGuide, type GuideSheets, type GuideStep } from '../lib/buildGuide';
-import { formatLength, type LengthUnit, type SolidKind } from '../lib/shelving';
+import { formatLength, type LengthUnit, type SolidColors } from '../lib/shelving';
 
 interface Props {
   guide: BuildGuide;
@@ -17,7 +17,7 @@ interface Props {
   title: string;
   /** One line under the printed heading: sizes and materials. */
   subtitle: string;
-  colors?: Partial<Record<SolidKind, number>>;
+  colors?: SolidColors;
   /** Build tracker: finished step ids, and where to save changes. */
   progress?: { done: string[]; onChange: (done: string[]) => void; status?: string };
 }

@@ -6,8 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Ruler, RotateCcw, Crosshair } from 'lucide-react';
-import type { Solid, SolidKind } from '../lib/shelving';
+import type { Solid, SolidColors, SolidKind } from '../lib/shelving';
 import { DOOR_OPACITY, SOLID_COLORS as COLORS, solidGeometry } from '../lib/shelfRender';
+import { woodTexture } from '../lib/woodTexture';
 
 /** How the parts are drawn: solid, see-through (to show what's inside and behind), or as wire frames. */
 export type ViewMode = 'shaded' | 'xray' | 'wireframe';
@@ -21,7 +22,7 @@ interface Props {
   wallMounted: boolean;
   label: string;
   /** Finish colours that replace the plywood tones for some kinds of part. */
-  colors?: Partial<Record<SolidKind, number>>;
+  colors?: SolidColors;
   /** Formats a length; with it, overall width, height and depth are drawn on the model. */
   formatLength?: (inches: number) => string;
   /**
@@ -55,6 +56,8 @@ interface Stage {
   materials: Record<SolidKind, THREE.MeshStandardMaterial>;
   /** Finished (styled) doors: the door colour, drawn solid. */
   solidDoor: THREE.MeshStandardMaterial;
+  /** Countertops and desk tops in a wood finish, with grain. */
+  woodTop: THREE.MeshStandardMaterial;
   edgeMaterial: THREE.LineBasicMaterial;
   render: () => void;
   /** Overall width × height × depth currently framed. */
@@ -187,6 +190,7 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
     ) as Record<SolidKind, THREE.MeshStandardMaterial>;
     // Finished doors (Shaker or with pulls) are drawn solid, like drawer fronts.
     const solidDoor = new THREE.MeshStandardMaterial({ color: COLORS.door, roughness: 0.78, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    const woodTop = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
     const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x15332e, transparent: true, opacity: 0.55 });
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -301,7 +305,7 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
       render();
     };
     stageRef.current = {
-      renderer, scene, camera, controls, parts, ground, wall, key, materials, solidDoor, edgeMaterial, render,
+      renderer, scene, camera, controls, parts, ground, wall, key, materials, solidDoor, woodTop, edgeMaterial, render,
       envelope: null,
       userMoved: false,
       movers: new Map(),
@@ -337,6 +341,7 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
       });
       Object.values(materials).forEach(m => m.dispose());
       solidDoor.dispose();
+      woodTop.dispose();
       edgeMaterial.dispose();
       renderer.dispose();
       renderer.domElement.remove();
@@ -348,7 +353,7 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const { parts, materials, solidDoor, edgeMaterial } = stage;
+    const { parts, materials, solidDoor, woodTop, edgeMaterial } = stage;
 
     parts.children.slice().forEach(child => {
       child.traverse(node => {
@@ -364,8 +369,9 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
     for (const solid of solids) {
       const geometry = solidGeometry(solid);
       const opaqueDoor = solid.kind === 'door' && solid.opaque;
-      const mesh = new THREE.Mesh(geometry, opaqueDoor ? solidDoor : materials[solid.kind]);
+      const mesh = new THREE.Mesh(geometry, opaqueDoor ? solidDoor : solid.worktop && colors?.top !== undefined ? woodTop : materials[solid.kind]);
       mesh.userData.baseMaterial = mesh.material;
+      if (solid.worktop) mesh.userData.worktopKind = solid.kind;
       mesh.castShadow = solid.kind !== 'door' || opaqueDoor === true;
       mesh.receiveShadow = true;
       mesh.name = solid.name;
@@ -481,6 +487,7 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
       set(material, kind === 'door' ? DOOR_OPACITY : null);
     }
     set(stage.solidDoor, null);
+    set(stage.woodTop, null);
     stage.edgeMaterial.opacity = mode === 'wireframe' ? 0.95 : xray ? 0.7 : 0.55;
     stage.render();
   }, [mode, solids]);
@@ -494,6 +501,17 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
       material.color.setHex(colors?.[kind] ?? COLORS[kind]);
     }
     stage.solidDoor.color.setHex(colors?.door ?? COLORS.door);
+    // A wood top swaps the worktops onto the grain material; otherwise they take their kind's paint.
+    const wood = colors?.top;
+    if (wood !== undefined) {
+      stage.woodTop.map = woodTexture(wood);
+      stage.woodTop.needsUpdate = true;
+    }
+    stage.parts.traverse(node => {
+      if (!(node instanceof THREE.Mesh) || !node.userData.worktopKind) return;
+      node.userData.baseMaterial = wood !== undefined ? stage.woodTop : stage.materials[node.userData.worktopKind as SolidKind];
+    });
+    applyHighlight(stage);
     stage.render();
     // colorKey stands in for the colours object.
   }, [colorKey]);
