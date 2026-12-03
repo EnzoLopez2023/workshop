@@ -948,7 +948,11 @@ export function guidePrintHtml(
   .packet h2 { margin: 0 0 6pt; }
   .packet h3 { margin: 8pt 0 4pt; font-size: 11pt; }
   .packet .jig { display: grid; grid-template-columns: 1.6in 1fr; gap: 10pt; padding: 6pt 0; break-inside: avoid; }
-  .packet .jig img { width: 100%; max-height: 1.2in; object-fit: contain; border: 0.75pt solid #C9DAD5; border-radius: 4pt; background: #fff; }
+  .packet .jig > img { width: 100%; max-height: 1.2in; object-fit: contain; border: 0.75pt solid #C9DAD5; border-radius: 4pt; background: #fff; }
+  .packet .jig-panels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6pt; margin: 4pt 0; }
+  .packet .jig-panels figure { margin: 0; break-inside: avoid; }
+  .packet .jig-panels img { width: 100%; border: 0.75pt solid #C9DAD5; border-radius: 4pt; background: #fff; }
+  .packet .jig-panels figcaption { font-size: 8pt; margin-top: 2pt; }
   .packet .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6pt; margin: 0; }
   .packet .facts div { padding: 6pt; border: 0.75pt solid #C9DAD5; border-radius: 4pt; }
   .packet .facts dt { color: #58716B; font-size: 8pt; }

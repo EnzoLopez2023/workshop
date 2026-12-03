@@ -8066,14 +8066,101 @@ tbody td {
   gap: 4px 12px;
 }
 
-/* Jig drawings at a readable size: small blocks shouldn't fill the column. */
-.drawer-jigs .shelf-export-jig img {
-  width: auto;
-  max-width: min(100%, 360px);
-  max-height: 140px;
-  object-fit: contain;
-  padding: 6px;
+/* Shop jigs: each one a card with its how-to pictures first, then the cut files. */
+.drawer-jig-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
   border: 1px solid var(--color-divider);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+
+.drawer-jig-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+}
+
+.drawer-jig-make {
+  margin: -6px 0 0;
+  color: var(--color-muted);
+  font-size: 0.86rem;
+}
+
+.drawer-jig-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drawer-jig-panels li {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.drawer-jig-panels img {
+  width: 100%;
+  border: 1px solid var(--color-divider);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.drawer-jig-panels p {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.drawer-jig-step {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-action);
+  color: var(--color-on-action);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.drawer-jig-notes {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--color-muted);
+  font-size: 0.86rem;
+}
+
+.drawer-jig-files {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.drawer-jig-files > img {
+  max-width: 120px;
+  max-height: 64px;
+  object-fit: contain;
+  padding: 4px;
+  border: 1px solid var(--color-divider);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.drawer-jig-files .drawer-jig-pieces {
+  margin: 0;
 }
 
 .shelf-viewer-hover {

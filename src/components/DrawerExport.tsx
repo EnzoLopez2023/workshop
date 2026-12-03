@@ -4,6 +4,7 @@ import { Button } from './ui';
 import CncExport, { DXF_TYPE, saveFile, SVG_TYPE, svgThumb } from './CncExport';
 import { planSheetsByThickness } from '../lib/buildGuide';
 import { drawerFeatureSummary, drawerJigs, drawerPartFaces, JIG_STAGES } from '../lib/drawerExport';
+import { jigVisual } from '../lib/drawerJigVisuals';
 import { sheetParts, type DrawerConfig, type DrawerPlan } from '../lib/drawerUnit';
 import { fileName, partDxf, partSvg } from '../lib/shelfExport';
 import { baseplateStl, binStl, GF_PITCH, GF_UNIT } from '../lib/gridfinity';
@@ -118,15 +119,29 @@ export default function DrawerExport({ plan, config, units }: Props) {
               <ul className="drawer-jigs">
                 {list.map(jig => {
                   const pieces = [jig.face, ...(jig.extraFaces ?? [])];
+                  const visual = jigVisual(jig);
+                  const name = jig.title ?? jig.face.piece;
                   return (
-                    <li key={jig.face.id} className="shelf-export-jig">
-                      <img src={svgThumb(partSvg(jig.face, units))} alt="" />
-                      <div>
-                        <strong>{jig.title ?? jig.face.piece}</strong>
-                        {jig.make && <small className="is-muted"> · {jig.make}</small>}
-                        <ol className="shelf-export-steps">
-                          {jig.steps.map(step => <li key={step}>{step}</li>)}
+                    <li key={jig.face.id} className="drawer-jig-card">
+                      <h5 className="drawer-jig-title">{name}</h5>
+                      {jig.make && <p className="drawer-jig-make">Make: {jig.make}</p>}
+                      {visual.panels.length > 0 && (
+                        <ol className="drawer-jig-panels" aria-label={`How to use the ${name.toLowerCase()}`}>
+                          {visual.panels.map((panel, i) => (
+                            <li key={i}>
+                              <img src={svgThumb(panel.svg)} alt="" />
+                              <p><span className="drawer-jig-step" aria-hidden="true">{i + 1}</span>{panel.caption}</p>
+                            </li>
+                          ))}
                         </ol>
+                      )}
+                      {visual.notes.length > 0 && (
+                        <ul className="drawer-jig-notes">
+                          {visual.notes.map(note => <li key={note}>{note}</li>)}
+                        </ul>
+                      )}
+                      <div className="drawer-jig-files">
+                        <img src={svgThumb(partSvg(jig.face, units))} alt="" />
                         <ul className="drawer-jig-pieces">
                           {pieces.map(piece => (
                             <li key={piece.id}>

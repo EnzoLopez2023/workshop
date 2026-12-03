@@ -103,3 +103,38 @@ test('optional jigs appear only when the design needs them', () => {
   assert.ok(pieces(byId(all, 'slide-spacer')).length > 0);
   assert.equal(all.filter(j => j.face.id.startsWith('slide-spacer')).length, 2, 'different columns, different spacer sets');
 });
+
+test('every jig has how-to pictures: one valid drawing per step, captioned with that step', async () => {
+  const { jigVisual } = await import('../src/lib/drawerJigVisuals.ts');
+  // A design that brings in every kind of jig: columns, feet, a cut-out pull or store-bought pulls, a door and dividers.
+  const variants = [
+    { ...base, columns: [{ drawers: 3 }, { drawers: 2 }], width: 40, base: 'feet', inserts: [{ kind: 'grid', columns: 3, rows: 2 }] },
+    { ...base, frontStyle: 'inset', pull: { ...base.pull, enabled: false }, hardware: { kind: 'bar', spacing: 3.75 }, doors: [null, null, null, null, { hinge: 'auto', inside: 'empty', count: 0 }] },
+    { ...base, pull: { ...base.pull, shape: 'handhole', width: 4, depth: 1.25 } },
+  ];
+  const seen = new Set();
+  for (const config of variants) {
+    const plan = buildDrawerPlan(config);
+    assert.deepEqual(plan.errors, []);
+    for (const jig of drawerJigs(plan, config, f)) {
+      const visual = jigVisual(jig);
+      seen.add(jig.face.id.replace(/-\d+(-\d+)?$/, ''));
+      assert.ok(visual.panels.length >= 1, `${jig.face.piece} has a picture`);
+      for (const panel of visual.panels) {
+        assert.ok(panel.caption.length > 10, `${jig.face.piece}: every picture has a caption`);
+        assert.match(panel.svg, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" viewBox="0 0 280 170"/);
+        assert.ok(panel.svg.endsWith('</svg>'));
+        // A repeated attribute makes the whole image fail to load.
+        for (const tag of panel.svg.match(/<[a-z]+ [^>]*>/g) ?? []) {
+          const names = [...tag.matchAll(/ ([a-z-]+)="/g)].map(m => m[1]);
+          assert.equal(new Set(names).size, names.length, `${jig.face.piece}: ${tag.slice(0, 80)}`);
+        }
+      }
+      // Nothing is lost: each step is either a caption or a note (the setup gauge and clamping square word theirs differently).
+      if (!['setup-gauge', 'clamping-square'].includes(jig.face.id)) assert.deepEqual([...visual.panels.map(p => p.caption), ...visual.notes], jig.steps);
+    }
+  }
+  for (const kind of ['pull-template', 'box-template', 'story-stick', 'slide-spacer', 'slide-front-stop', 'box-slide-block', 'squaring-frame', 'setup-gauge', 'gap-spacer', 'reveal-gauge', 'screw-template', 'pull-jig', 'hinge-cup-jig', 'partition-spacer', 'clamping-square', 'tnut-template', 'slot-strip']) {
+    assert.ok(seen.has(kind), `${kind} was drawn`);
+  }
+});

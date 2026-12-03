@@ -5,6 +5,7 @@
 import { escapeHtmlText as esc } from './buildGuide.ts';
 import { cuttingOrder } from './cuttingOrder.ts';
 import type { DrawerJig } from './drawerExport.ts';
+import { jigVisual } from './drawerJigVisuals.ts';
 import { BASE_LABELS, boxedDrawers, sheetParts, type DrawerConfig, type DrawerPlan } from './drawerUnit.ts';
 import { GF_PITCH, GF_UNIT } from './gridfinity.ts';
 import { partSvg } from './shelfExport.ts';
@@ -87,13 +88,15 @@ export function drawerPacketHtml(input: {
     <h2>Shop jigs</h2>
     ${jigs.map(j => {
       const pieces = [j.face, ...(j.extraFaces ?? [])];
+      const visual = jigVisual(j);
       return `<div class="jig">
         <img src="${svgUrl(partSvg(j.face, units))}" alt="">
         <div>
           <h3>${esc(j.title ?? j.face.piece)}</h3>
           ${j.make ? `<p class="summary">${esc(j.make)}</p>` : ''}
           <p>${pieces.map(p => `${esc(pieces.length > 1 ? `${p.piece}: ` : '')}${esc(f(p.length))} × ${esc(f(p.width))} × ${esc(f(p.thickness))}`).join('<br>')}</p>
-          <ol>${j.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>
+          ${visual.panels.length ? `<div class="jig-panels">${visual.panels.map((p, i) => `<figure><img src="${svgUrl(p.svg)}" alt=""><figcaption><b>${i + 1}.</b> ${esc(p.caption)}</figcaption></figure>`).join('')}</div>` : ''}
+          ${visual.notes.length ? `<ul>${visual.notes.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
         </div>
       </div>`;
     }).join('')}
