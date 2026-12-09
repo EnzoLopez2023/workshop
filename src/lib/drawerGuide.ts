@@ -1048,14 +1048,16 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
       steps.push({
         id: 'run-corner',
         title: 'Turn the corner',
-        summary: `A return along the ${cn.side} wall: ${rcab} cabinet${rcab === 1 ? '' : 's'}${cn.sections.some(x => x.kind === 'desk') ? ' and knee space' : ''}, ${f(cn.end - cn.start)} past a ${f(cn.cornerFiller.width)} corner filler.`,
+        summary: `A return along the ${cn.side} wall: ${rcab} cabinet${rcab === 1 ? '' : 's'}${cn.sections.some(x => x.kind === 'desk') ? ' and knee space' : ''}, ${f(cn.end - cn.start)}${cn.cornerFiller ? ` past a ${f(cn.cornerFiller.width)} corner filler` : ', with knee space running into the corner'}.`,
         instructions: [
           cn.style === 'blind'
             ? `Cabinet ${run.sections[cn.blindSection!].number} is the blind corner cabinet: its top, bottom, back and toe kick run on ${f(cn.bay.x1 - cn.bay.x0)} into the corner to an end side, with a slide panel instead of a side next to the corner and a blind panel across the front. Set it in the corner first, tight to both walls.`
             : `Screw a ledger into the studs of each wall in the corner square, tops on the ${f(plan.overallHeight)} line — they carry the countertop where there’s no cabinet.`,
           `Measure along the ${cn.side} wall from the back wall and mark the return: ${rplace}.`,
           'Set the return cabinets like the others, level with the main run, backs screwed to the studs.',
-          `Fit the ${f(cn.cornerFiller.width)} corner filler between the main run’s fronts and the first return section, flush with the return’s faces, so drawers and doors on both legs clear each other’s pulls.`,
+          ...(cn.cornerFiller
+            ? [`Fit the ${f(cn.cornerFiller.width)} corner filler between the main run’s fronts and the first return section, flush with the return’s faces, so drawers and doors on both legs clear each other’s pulls.`]
+            : ['Knee space runs into the corner, so there’s no corner filler: fix a steel angle or an apron under the countertop’s inside corner so it can’t sag.']),
           ...(cn.sections.some(x => x.kind === 'desk') ? ['Fit a ledger and side cleats in each return desk gap, like the main run’s.'] : []),
           ...(cn.filler && cn.filler.width > 0 ? ['Scribe the return’s end filler to the wall.'] : []),
           'Lay the return countertop tight to the main one’s front edge, join them from below (biscuits and connector bolts, or countertop bolts for butcher block), and screw down into the cabinets and ledgers.',

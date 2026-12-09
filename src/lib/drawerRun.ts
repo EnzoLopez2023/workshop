@@ -153,8 +153,12 @@ export interface RunCornerPlan {
   end: number;
   sections: RunSectionPlan[];
   filler: { x: number; width: number } | null;
-  /** The corner filler, between the main run's fronts and the return's first section. */
-  cornerFiller: { x: number; width: number };
+  /**
+   * The corner filler, between the main run's fronts and the return's first section. Null
+   * when knee space meets an open corner: there are no pulls to clear and it would stand in
+   * the knee space like a leg.
+   */
+  cornerFiller: { x: number; width: number } | null;
   countertop: { x0: number; x1: number; z0: number; z1: number; y0: number; y1: number; pieces: number };
   /** Grommets in the return's countertop, at these distances from the back wall. */
   grommets: number[];
@@ -193,7 +197,9 @@ export function buildRun(run: RunConfig, ctx: RunContext): { plan: RunPlan; part
   sections.forEach((s, i) => {
     if (s.kind !== 'desk') return;
     const w = s.width ?? 0;
-    if (w < MIN_KNEE) errors.push(`Desk gap ${i + 1} is ${f(w)} — knees need at least ${f(MIN_KNEE)}.`);
+    // Too narrow to sit at is the designer's call (a shelf gap, a printer nook): flag it, don't block it.
+    if (w <= 0) errors.push(`Desk gap ${i + 1} has no width — give it some, or take it out.`);
+    else if (w < MIN_KNEE) warnings.push(`Desk gap ${i + 1} is ${f(w)} — too narrow to sit at; knees need at least ${f(MIN_KNEE)}.`);
     else if (w < COMFORT_KNEE) warnings.push(`A ${f(w)} desk gap is tight; ${f(COMFORT_KNEE)} or more is comfortable.`);
     if (w > 60) warnings.push(`A ${f(w)} desk gap is a long span for the countertop — add a stiffener under it (an apron or a steel bar), or a leg.`);
     if (i > 0 && sections[i - 1].kind === 'desk') errors.push('Two desk gaps side by side would leave the countertop unsupported — put a cabinet between them.');
@@ -374,7 +380,8 @@ function buildReturn(corner: RunCorner, ctx: RunContext & {
   sections.forEach((s, i) => {
     if (s.kind !== 'desk') return;
     const w = s.width ?? 0;
-    if (w < MIN_KNEE) errors.push(`Return desk gap ${i + 1} is ${f(w)} — knees need at least ${f(MIN_KNEE)}.`);
+    if (w <= 0) errors.push(`Return desk gap ${i + 1} has no width — give it some, or take it out.`);
+    else if (w < MIN_KNEE) warnings.push(`Return desk gap ${i + 1} is ${f(w)} — too narrow to sit at; knees need at least ${f(MIN_KNEE)}.`);
     if (i > 0 && sections[i - 1].kind === 'desk') errors.push('Two desk gaps side by side on the return would leave the countertop unsupported — put a cabinet between them.');
   });
   if (sections[sections.length - 1]?.kind === 'desk' && corner.end === 'open') {
@@ -447,7 +454,13 @@ function buildReturn(corner: RunCorner, ctx: RunContext & {
   } else {
     parts.push({ name: 'Corner ledger', qty: 2, length: ctx.bayWidth, width: 3, thickness: T, note: 'Screwed into the studs of each wall at countertop height, under the corner', material: 'plywood' });
   }
-  parts.push({ name: 'Corner filler', qty: 1, length: ctx.H, width: CORNER_FILLER + SCRIBE_ALLOWANCE, thickness: T, note: 'Between the main run’s fronts and the return’s first section, so pulls on both legs clear', material: 'plywood' });
+  const mainNext = ctx.mainSections[corner.side === 'right' ? ctx.mainSections.length - 1 : 0];
+  const kneeCorner = style === 'open' && (mainNext?.kind === 'desk' || sections[0]?.kind === 'desk');
+  if (kneeCorner) {
+    warnings.push('Knee space runs into the corner, so nothing stands under the countertop’s inside corner — fix a steel angle or an apron under it there so it can’t sag.');
+  } else {
+    parts.push({ name: 'Corner filler', qty: 1, length: ctx.H, width: CORNER_FILLER + SCRIBE_ALLOWANCE, thickness: T, note: 'Between the main run’s fronts and the return’s first section, so pulls on both legs clear', material: 'plywood' });
+  }
   const desks = plans.filter(p => p.kind === 'desk');
   if (desks.length) {
     parts.push({ name: 'Return desk ledger', qty: desks.length, length: desks.reduce((a, d) => Math.max(a, d.width), 0), width: 3, thickness: T, note: 'Screwed into the side wall’s studs at countertop height', material: 'plywood' });
@@ -512,7 +525,7 @@ function buildReturn(corner: RunCorner, ctx: RunContext & {
       blindSection,
       bay: corner.side === 'right' ? { x0: ctx.mainWidth - ctx.bayWidth, x1: ctx.mainWidth } : { x0: 0, x1: ctx.bayWidth },
       start, end, sections: plans, filler,
-      cornerFiller: { x: mainFront, width: CORNER_FILLER },
+      cornerFiller: kneeCorner ? null : { x: mainFront, width: CORNER_FILLER },
       countertop: { x0: ctX0, x1: ctX1, z0: ct.z0, z1: ct.z1, y0: ct.y0, y1: ct.y1, pieces },
       grommets: ctx.grommets ? plans.filter(p => p.kind === 'desk').map(p => p.x + p.width / 2) : [],
       cap, crown,

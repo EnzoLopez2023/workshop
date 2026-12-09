@@ -205,7 +205,7 @@ export function TopView({ plan, config, fmt }: ViewProps) {
         if (zf === 0) shapes.push(along(sec.x, sec.x + W, -T, 0, 'drawer-front-shape'));
       }
       const fz: [number, number] = zf > 0 ? [0, T] : [-T, 0];
-      shapes.push(along(cn.cornerFiller.x, cn.cornerFiller.x + cn.cornerFiller.width, fz[0], fz[1]));
+      if (cn.cornerFiller) shapes.push(along(cn.cornerFiller.x, cn.cornerFiller.x + cn.cornerFiller.width, fz[0], fz[1]));
       if (cn.filler && cn.filler.width > 0) shapes.push(along(cn.filler.x, cn.filler.x + cn.filler.width, fz[0], fz[1]));
       const ct = cn.countertop;
       shapes.push(along(ct.x0, ct.x1, ct.z0, ct.z1, 'drawer-overhead'));

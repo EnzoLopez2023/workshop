@@ -52,9 +52,11 @@ test('the mirrored cabinet is drawn as a mirror image', () => {
   assert.equal(new Set(solids.map(s => s.name)).size, solids.length, 'names unique');
 });
 
-test('too wide for the wall, knees too tight, and back-to-back desk gaps are refused', () => {
+test('too wide for the wall and back-to-back desk gaps are refused; tight knees are only flagged', () => {
   assert.match(buildDrawerPlan({ ...base, run: run({ wallWidth: 100 }) }).errors.join(' '), /Narrow a desk gap/);
-  assert.match(buildDrawerPlan({ ...base, run: run({ sections: [{ kind: 'cabinet' }, { kind: 'desk', width: 16 }] }) }).errors.join(' '), /knees/);
+  const tight = buildDrawerPlan({ ...base, run: run({ sections: [{ kind: 'cabinet' }, { kind: 'desk', width: 16 }] }) });
+  assert.match(tight.warnings.join(' '), /knees/);
+  assert.doesNotMatch(tight.errors.join(' '), /knees/);
   assert.match(buildDrawerPlan({ ...base, run: run({ sections: [{ kind: 'cabinet' }, { kind: 'desk', width: 30 }, { kind: 'desk', width: 30 }] }) }).errors.join(' '), /side by side/);
   const open = buildDrawerPlan({ ...base, run: run({ leftEnd: 'open', rightEnd: 'open' }) });
   assert.equal(open.run.fillers.length, 0);

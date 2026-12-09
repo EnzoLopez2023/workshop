@@ -51,19 +51,33 @@ async function authHeaders(): Promise<Record<string, string>> {
   return { Authorization: `Bearer ${token}` };
 }
 
+/** How long a request keeps retrying while the server's recovery backup holds writes. */
+const BACKUP_WAIT_MS = 12 * 60 * 1000;
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const method = (options?.method ?? 'GET').toUpperCase();
   // Demo mode: no token, GET-only against the shared starter snapshot.
   const demo = isDemoMode();
   if (demo && method !== 'GET') blockIfDemo();
   const auth = demo ? { 'X-Demo': '1' } : await authHeaders();
-  const res = await fetch(`${BASE}${url}`, {
+  const send = () => fetch(`${BASE}${url}`, {
     ...options,
     headers: { ...auth, ...(options?.headers as Record<string, string> | undefined) },
   });
+  let res = await send();
+  // While the server takes its recovery backup it turns writes away (before reading them) with
+  // a 503 and Retry-After; wait it out and send again rather than failing the save.
+  const deadline = Date.now() + BACKUP_WAIT_MS;
+  while (res.status === 503 && !(options?.body instanceof ReadableStream) && Date.now() < deadline) {
+    const body = await res.clone().json().catch(() => null) as { error?: string } | null;
+    if (body?.error !== 'recovery_backup_in_progress') break;
+    const wait = Math.min(Math.max(Number(res.headers.get('Retry-After')) || 5, 1), 30) * 1000;
+    await new Promise(done => setTimeout(done, Math.min(wait, Math.max(deadline - Date.now(), 0))));
+    res = await send();
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error ?? res.statusText);
+    throw new Error(err.error === 'recovery_backup_in_progress' ? 'the server is still taking its backup — try again in a minute' : err.error ?? res.statusText);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;

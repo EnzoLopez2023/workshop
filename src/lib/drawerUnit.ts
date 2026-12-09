@@ -1702,8 +1702,10 @@ export function buildDrawerPlan(config: DrawerConfig): DrawerPlan {
       unitXs, width: dk.width, depth: dk.depth, height: dk.height, topThickness, knee,
       openEnd: openKind ? { kind: openKind, side: dk.layout === 'left' ? 'right' : 'left', height: dk.height - topThickness } : null,
     };
-    if (knee < MIN_KNEE_SPACE) {
-      errors.push(`${unitCount === 2 ? 'Between the two units' : 'Beside the unit'} there’s only ${f(Math.max(knee, 0))} for your legs — you need at least ${f(MIN_KNEE_SPACE)} to sit there. Make the desk ${f(unitCount * W + endWidth + MIN_KNEE_SPACE)} wide or more${unitCount === 2 ? ', put a unit at one end only,' : ''} or use a narrower unit.`);
+    if (knee <= 0) {
+      errors.push(`The desk is too narrow for its ${unitCount === 2 ? 'two units' : 'unit'} — make it at least ${f(unitCount * W + endWidth)} wide.`);
+    } else if (knee < MIN_KNEE_SPACE) {
+      warnings.push(`${unitCount === 2 ? 'Between the two units' : 'Beside the unit'} there’s only ${f(knee)} for your legs — you need at least ${f(MIN_KNEE_SPACE)} to sit there. Make the desk ${f(unitCount * W + endWidth + MIN_KNEE_SPACE)} wide or more${unitCount === 2 ? ', put a unit at one end only,' : ''} or use a narrower unit.`);
     } else if (knee < COMFORT_KNEE_SPACE) {
       warnings.push(`${f(knee)} to sit in ${unitCount === 2 ? 'between the units' : 'beside the unit'} is tight; ${f(COMFORT_KNEE_SPACE)} or more is comfortable.`);
     }
@@ -2795,7 +2797,7 @@ function returnSolids(plan: DrawerPlan, config: DrawerConfig, unit: Solid[], spr
     out.push(along('Corner shelf strip', 'case', ru.x0, ru.x0 + T, y0, bp.topY, cd - 1.75, cd - 0.25, [0, spread * 2, 0]));
   }
   const fz: [number, number] = plan.frontInset > 0 ? [0, T] : [-T, 0];
-  out.push(along('Corner filler', 'case', cn.cornerFiller.x, cn.cornerFiller.x + cn.cornerFiller.width, 0, H, fz[0], fz[1]));
+  if (cn.cornerFiller) out.push(along('Corner filler', 'case', cn.cornerFiller.x, cn.cornerFiller.x + cn.cornerFiller.width, 0, H, fz[0], fz[1]));
   if (cn.filler && cn.filler.width > 0) out.push(along('Return filler', 'case', cn.filler.x, cn.filler.x + cn.filler.width, 0, H, fz[0], fz[1], [spread, 0, 0]));
   const ct = cn.countertop;
   out.push({ ...along('Return countertop', 'shelf', ct.x0, ct.x1, ct.y0, ct.y1, ct.z0, ct.z1, [0, spread, 0]), worktop: true });

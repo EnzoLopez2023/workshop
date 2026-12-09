@@ -106,7 +106,10 @@ test('a desk doubles the units, adds the top, and checks knee space and height',
   assert.equal(drawerHardwareList(plan, { ...base, desk }, 'in').find(i => i.key === 'slides').qty, 10);
   assert.equal(drawerHardwareList(single, base, 'in').find(i => i.key === 'slides').qty, 5);
 
-  assert.match(buildDrawerPlan({ ...base, desk: { ...desk, width: 40 } }).errors.join(' '), /for your legs/);
+  // Tight knee space is flagged, not refused; only units that don't fit at all are.
+  assert.match(buildDrawerPlan({ ...base, desk: { ...desk, width: 40 } }).warnings.join(' '), /for your legs/);
+  assert.deepEqual(buildDrawerPlan({ ...base, desk: { ...desk, width: 40 } }).errors, []);
+  assert.match(buildDrawerPlan({ ...base, desk: { ...desk, width: 20 } }).errors.join(' '), /too narrow for its two units/);
   assert.match(buildDrawerPlan({ ...base, height: 30, desk }).errors.join(' '), /must be 27 1\/2" tall/);
   assert.match(buildDrawerPlan({ ...base, height: 27.5, desk: { ...desk, width: 100 } }).errors.join(' '), /butcher-block/);
 });
