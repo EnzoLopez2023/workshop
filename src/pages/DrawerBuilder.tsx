@@ -5,7 +5,8 @@ import {
 } from 'lucide-react';
 import { Button, PageFrame, SegmentedControl } from '../components/ui';
 import { DimH, DimV, InspectorSection, IssuesPanel, LengthField, Stat, Stepper, ThicknessSelect, Toggle } from '../components/builderControls';
-import { solidLooselyIsPart } from '../lib/partSelection';
+import { pickPartOfSolid, solidLooselyIsPart } from '../lib/partSelection';
+import DrawerPartCard, { partTagText, type PartCardInfo } from '../components/DrawerPartCard';
 import type { ViewMode } from '../components/ShelfViewer3D';
 import CutListTable from '../components/CutListTable';
 import { useHistoryState, useUndoShortcuts } from '../components/useHistoryState';
@@ -856,9 +857,12 @@ export default function DrawerBuilder() {
   const [shade, setShade] = useState<ViewMode>('shaded');
   /** A cut-list part picked in the tree, the cut list or the 3D view. */
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
+  /** The one 3D piece last clicked, by name: its cut size shows over it and in the pane. */
+  const [pickedSolid, setPickedSolid] = useState<string | null>(null);
   // Picking a drawer in the tree lights it up in 3D and jumps to its settings, like clicking it in the view.
   const selectDrawer = (index: number) => {
     setSelectedPart(null);
+    setPickedSolid(null);
     setFocusState(null);
     setPickedPart(prev => (prev === `pos:${index}` ? null : `pos:${index}`));
     setClosedSteps(prev => prev.filter(x => x !== 'drawer-step-size'));
@@ -885,6 +889,32 @@ export default function DrawerBuilder() {
     return { width: box.maxX - box.minX, depth: box.maxZ - box.minZ, origin: [box.minX, box.minZ] as [number, number] };
   }, [solids, plan]);
   const cutList = useMemo(() => (plan && valid ? toCutList(plan) : []), [plan, valid]);
+  // The picked part's card: a clicked piece (with the cabinet it's in), or a part picked in a list.
+  const partCard = useMemo((): PartCardInfo | null => {
+    if (!plan || !valid) return null;
+    const solid = pickedSolid ? solids.find(s => s.name === pickedSolid) : undefined;
+    if (solid) {
+      const hit = pickPartOfSolid(plan.parts, solid);
+      if (!hit) return null;
+      const m = RUN_PREFIX.exec(solid.name);
+      // A bookcase over a cabinet is measured on its own, and the cabinet without it.
+      const upper = !!m && /^Bookcase /.test(m[3]);
+      const group = m ? `${m[1]} ${m[2]}${upper ? ' bookcase' : ''}` : null;
+      const box = cabinetBox(m
+        ? solids.filter(s => s.name.startsWith(`${m[1]} ${m[2]} · `) && /^.* · Bookcase /.test(s.name) === upper)
+        : solids.filter(s => !/\(existing\)/.test(s.name) && s.kind !== 'wall-cleat'));
+      // A return cabinet's width runs front to back.
+      const across = box ? [box.maxX - box.minX, box.maxZ - box.minZ] : [0, 0];
+      const [w, d] = group?.startsWith('Return') ? [across[1], across[0]] : across;
+      return {
+        piece: solid.name, kind: solid.kind, part: hit.part, size: hit.size,
+        within: box ? { label: group ?? (plan.desk?.table ? 'Whole top' : plan.desk ? 'Whole desk' : 'Whole unit'), size: [w, d, box.maxY - box.minY] } : null,
+      };
+    }
+    const part = selectedPart ? plan.parts.find(p => p.name === selectedPart) : undefined;
+    return part ? { piece: null, kind: null, part, size: [part.length, part.width, part.thickness].sort((a, b) => b - a) as [number, number, number], within: null } : null;
+  }, [plan, valid, solids, pickedSolid, selectedPart]);
+  const closePartCard = () => { setPickedSolid(null); setSelectedPart(null); };
   const estimate = useDrawerEstimate(plan && valid ? plan : null, valid ? config : null, units);
 
   // Sheets the design needs, by plywood thickness, so the cost of a change shows as you make it.
@@ -1753,7 +1783,7 @@ export default function DrawerBuilder() {
                 <div className="wb-tree-label">Parts · {plan.parts.reduce((sum, part) => sum + part.qty, 0)}</div>
                 {plan.parts.map(part => (
                   <button key={part.name} type="button" className={`wb-tree-part is-pickable${selectedPart === part.name ? ' is-active' : ''}`} aria-pressed={selectedPart === part.name}
-                    onClick={() => { setPickedPart(null); setSelectedPart(prev => (prev === part.name ? null : part.name)); }}>
+                    onClick={() => { setPickedPart(null); setPickedSolid(null); setSelectedPart(prev => (prev === part.name ? null : part.name)); }}>
                     <span>{part.name}</span><span className="wb-tree-meta">×{part.qty}</span>
                   </button>
                 ))}
@@ -1810,12 +1840,12 @@ export default function DrawerBuilder() {
           </header>
           {chips.length > 0 && (
             <div className="drawer-chips" role="toolbar" aria-label="Pick a part of the run to edit">
-              <button type="button" className={`drawer-chip${shownFocus ? '' : ' is-active'}`} aria-pressed={!shownFocus} onClick={() => setFocus(null)}>
+              <button type="button" className={`drawer-chip${shownFocus ? '' : ' is-active'}`} aria-pressed={!shownFocus} onClick={() => { setPickedSolid(null); setFocus(null); }}>
                 Whole unit
               </button>
               {chips.map(c => (
                 <button key={c.key} type="button" className={`drawer-chip${shownFocus === c.key ? ' is-active' : ''}`} aria-pressed={shownFocus === c.key}
-                  onClick={() => setFocus(shownFocus === c.key ? null : c.key)}
+                  onClick={() => { setPickedSolid(null); setFocus(shownFocus === c.key ? null : c.key); }}
                   onPointerEnter={() => setHoverPart(c.key)} onPointerLeave={() => setHoverPart(null)}>
                   {c.label}{c.detail && <small>{c.detail}</small>}
                 </button>
@@ -1839,8 +1869,11 @@ export default function DrawerBuilder() {
                     editableAxes={focusSection ? [focusWidthAxis] : undefined}
                     highlight={highlightFn}
                     highlightKey={`${activePart ?? ''}|${selectedPart ?? ''}`}
+                    tag={partCard?.piece ? { solid: partCard.piece, ...partTagText(partCard, fmt) } : null}
                     onPick={name => {
-                      setSelectedPart(plan.parts.find(p => solidLooselyIsPart(p.name, name))?.name ?? null);
+                      const solid = solids.find(s => s.name === name);
+                      setPickedSolid(solid ? name : null);
+                      setSelectedPart((solid && pickPartOfSolid(plan.parts, solid)?.part?.name) ?? null);
                       // A cabinet, desk gap or the corner of a wall run opens on its own.
                       const own = focusOfSolid(name, plan);
                       if (own && chips.some(c => c.key === own)) { setFocus(own); return; }
@@ -1890,6 +1923,9 @@ export default function DrawerBuilder() {
           onFocus={e => setFocusPart((e.target as HTMLElement).closest<HTMLElement>('[data-part]')?.dataset.part ?? null)}
           onBlur={() => setFocusPart(null)}>
           <h2 id="drawer-config-title" className="sr-only">Properties</h2>
+          {partCard && tab === 'model' && (
+            <DrawerPartCard info={partCard} fmt={fmt} onClose={closePartCard} onShowCutList={() => setTab('cutlist')} />
+          )}
           {shownFocus && form.run && (
             <DrawerSelectionInspector
               focus={shownFocus}
@@ -2797,7 +2833,7 @@ export default function DrawerBuilder() {
                 <span className="sr-only" role="status">{copyStatus}</span>
               </div>
             </header>
-            <CutListTable parts={plan.parts} fmt={fmt} otherUnit={otherUnit} onPick={name => { setPickedPart(null); setSelectedPart(name); setTab('model'); }} />
+            <CutListTable parts={plan.parts} fmt={fmt} otherUnit={otherUnit} selected={selectedPart} onPick={name => { setPickedPart(null); setPickedSolid(null); setSelectedPart(name); setTab('model'); }} />
             {addingToProject && (
               <div id="drawer-add-project">
                 <DrawerAddToProject

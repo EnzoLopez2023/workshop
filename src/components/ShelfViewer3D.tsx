@@ -56,6 +56,8 @@ interface Props {
   dimLetters?: Partial<Record<'width' | 'height' | 'depth', string>>;
   /** The dimensions that can be clicked and typed (default all shown). */
   editableAxes?: ('width' | 'height' | 'depth')[];
+  /** A label pinned over one part (by name), such as its cut size; it follows the part as a drawer slides. */
+  tag?: { solid: string; title: string; detail: string } | null;
 }
 
 
@@ -102,6 +104,9 @@ interface Stage {
   measureNames?: string[];
   measureLine: THREE.Line;
   placeMeasure: (label: MeasureLabel | null) => void;
+  /** The part the tag is pinned over, and where it goes on screen, updated every frame. */
+  tagSolid: string | null;
+  placeTag: (at: { x: number; y: number } | null) => void;
 }
 
 interface MeasureLabel { x: number; y: number; value: number; parts: [string, string] }
@@ -119,7 +124,7 @@ const FINE_STEP = 1 / 16;
 const SLIDE_EASE = 0.22;
 const ZERO = new THREE.Vector3();
 
-export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, depth, wallMounted, label, colors, formatLength, origin, highlight, highlightKey, onPick, onEditDimension, parseLength, dimsOf, dimsKey, dimsTitle, dimAxes, dimLetters, editableAxes }: Props) {
+export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, depth, wallMounted, label, colors, formatLength, origin, highlight, highlightKey, onPick, onEditDimension, parseLength, dimsOf, dimsKey, dimsTitle, dimAxes, dimLetters, editableAxes, tag }: Props) {
   const dimsOfRef = useRef(dimsOf);
   dimsOfRef.current = dimsOf;
   const pickRef = useRef(onPick);
@@ -146,6 +151,7 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
   const [measure, setMeasure] = useState<MeasureLabel | null>(null);
   const [editing, setEditing] = useState<DimLabel['axis'] | null>(null);
   const [draft, setDraft] = useState('');
+  const [tagAt, setTagAt] = useState<{ x: number; y: number } | null>(null);
   const measuringRef = useRef(false);
   measuringRef.current = measuring;
 
@@ -263,7 +269,7 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
         const d = mesh.position.distanceTo(target);
         if (d > 0.01) { mesh.position.lerp(target, SLIDE_EASE); sliding = true; } else if (d > 0) mesh.position.copy(target);
       }
-      if (stage) { updateDims(stage); updateMeasure(stage); }
+      if (stage) { updateDims(stage); updateMeasure(stage); updateTag(stage); }
       renderer.render(scene, camera);
       if (moving || sliding) frame = requestAnimationFrame(loop);
     };
@@ -361,6 +367,8 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
       ghost,
       measurePts: [],
       measureLine,
+      tagSolid: null,
+      placeTag: at => setTagAt(prev => (prev === at || (prev && at && Math.abs(prev.x - at.x) < 0.5 && Math.abs(prev.y - at.y) < 0.5) ? prev : at)),
       placeMeasure: label => setMeasure(prev => (prev === label || (prev && label && Math.abs(prev.x - label.x) < 0.5 && Math.abs(prev.y - label.y) < 0.5 && prev.value === label.value) ? prev : label)),
     };
     const observer = new ResizeObserver(resize);
@@ -523,6 +531,15 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
     stage.render();
     // highlightKey stands in for the highlight function.
   }, [highlightKey]);
+
+  // The tag follows its part: re-place it when it changes or the parts are rebuilt.
+  const tagSolid = tag?.solid ?? null;
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    stage.tagSolid = tagSolid;
+    stage.render();
+  }, [tagSolid, solids]);
 
   // View mode: the shared materials turn see-through or wire; nothing is rebuilt.
   useEffect(() => {
@@ -759,6 +776,11 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
               <Ruler size={16} aria-hidden="true" />
             </button>
           )}
+          {tag && tagAt && !measuring && (
+            <span className="shelf-viewer-tag" style={{ left: tagAt.x, top: tagAt.y }} role="status">
+              <strong>{tag.title}</strong> {tag.detail}
+            </span>
+          )}
           {hover && !measuring && <span className="shelf-viewer-hover" aria-hidden="true">{hover}</span>}
         </>
       )}
@@ -877,6 +899,18 @@ const sameHandles = (a: DimHandle[] | null, b: DimHandle[] | null) =>
 
 
 /** The measure tool: draws the line between the two picked points and places its label at the midpoint. */
+/** Pins the tag over the top of its part, wherever the part is now (a drawer may be open). */
+function updateTag(stage: Stage) {
+  const name = stage.tagSolid;
+  let mesh: THREE.Mesh | null = null;
+  if (name) stage.parts.traverse(node => { if (!mesh && node instanceof THREE.Mesh && node.name === name) mesh = node; });
+  if (!mesh) { stage.placeTag(null); return; }
+  const box = new THREE.Box3().setFromObject(mesh);
+  const top = new THREE.Vector3((box.min.x + box.max.x) / 2, box.max.y, (box.min.z + box.max.z) / 2).project(stage.camera);
+  const rect = stage.renderer.domElement.getBoundingClientRect();
+  stage.placeTag(top.z > 1 ? null : { x: (top.x + 1) / 2 * rect.width, y: (1 - top.y) / 2 * rect.height });
+}
+
 function updateMeasure(stage: Stage) {
   const { measurePts: pts, measureLine, camera, renderer } = stage;
   if (pts.length === 0) {

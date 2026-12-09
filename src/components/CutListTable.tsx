@@ -1,7 +1,7 @@
 // The cut list, shared by the Shelf Builder and the Built-in Studio: each row selects its part
 // in the 3D view, with optional grain/face hints and a rip-first order.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { partHint, ripOrder } from '../lib/cutListHints';
 
 interface CutPart {
@@ -13,12 +13,16 @@ interface CutPart {
   note?: string;
 }
 
-export default function CutListTable({ parts, fmt, otherUnit, onPick }: {
+export default function CutListTable({ parts, fmt, otherUnit, onPick, selected }: {
   parts: CutPart[];
   fmt: (inches: number) => string;
   otherUnit: (inches: number) => string;
   onPick?: (name: string) => void;
+  /** A part to mark and scroll to, such as the one picked in the 3D view. */
+  selected?: string | null;
 }) {
+  const selectedRow = useRef<HTMLTableRowElement | null>(null);
+  useEffect(() => { selectedRow.current?.scrollIntoView({ block: 'center' }); }, [selected]);
   const [hints, setHints] = useState(false);
   const [rip, setRip] = useState(false);
   const rows = rip ? ripOrder(parts) : parts;
@@ -46,7 +50,8 @@ export default function CutListTable({ parts, fmt, otherUnit, onPick }: {
             {rows.map(p => {
               const hint = hints ? partHint(p.name) : null;
               return (
-                <tr key={p.name} className={onPick ? 'is-clickable' : undefined} onClick={onPick ? () => onPick(p.name) : undefined} title={onPick ? 'Show this part in the 3D view' : undefined}>
+                <tr key={p.name} ref={p.name === selected ? selectedRow : undefined} aria-current={p.name === selected || undefined}
+                  className={[onPick && 'is-clickable', p.name === selected && 'is-selected'].filter(Boolean).join(' ') || undefined} onClick={onPick ? () => onPick(p.name) : undefined} title={onPick ? 'Show this part in the 3D view' : undefined}>
                   <th scope="row">{p.name}</th>
                   <td>{p.qty}</td>
                   <td title={otherUnit(p.length)}>{fmt(p.length)}</td>
