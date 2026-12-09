@@ -51,6 +51,11 @@ interface Props {
    * (the opposite edge stays put).
    */
   onResize?: (id: number, rect: Rect) => void;
+  /**
+   * Snap dragged cabinets and edges to walls and neighbours (default). Off, they move freely;
+   * either way, holding Alt while dragging does the opposite.
+   */
+  snap?: boolean;
   /** Dimension each opening's position along its wall. */
   openingDims?: boolean;
   label: string;
@@ -60,7 +65,7 @@ interface Props {
 export const CABINET_DRAG_TYPE = 'application/x-workshop-cabinet';
 
 export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, flagged, editable = false, onSelect, onMove, onRemove, onDrop,
-  selectedOpeningId = null, onSelectOpening, onMoveOpening, onResize, openingDims = false, label }: Props) {
+  selectedOpeningId = null, onSelectOpening, onMoveOpening, onResize, snap = true, openingDims = false, label }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ id: number; dx: number; dy: number; placement: Placement; moved: boolean } | null>(null);
   const [dropHover, setDropHover] = useState(false);
@@ -140,7 +145,8 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
     setResize({ id: c.id, edge, rect: placedRect(c.placement, c.box), moved: false });
   };
   // The dragged edge snaps to the walls and to other cabinets' edges within about 12px on
-  // screen, otherwise to the nearest 1/4″ (Alt: 1/16″, no snapping). The other edge stays put.
+  // screen, otherwise to the nearest 1/4″; free (snapping off, or Alt), it goes to the
+  // nearest 1/16″. The other edge stays put.
   const resizeTo = (e: PointerEvent<SVGSVGElement>) => {
     if (!resize) return;
     const at = toPlan(e.clientX, e.clientY);
@@ -150,7 +156,7 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
     const start = placedRect(c.placement, c.box);
     let v = horizontal ? at[0] : at[1];
     const limit = horizontal ? room.width : room.depth;
-    if (e.altKey) {
+    if (snap === e.altKey) {
       v = Math.round(v * 16) / 16;
     } else {
       const reach = 12 / (svgRef.current?.getScreenCTM()?.a || 1);
@@ -184,9 +190,9 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
     if (!at || !c) return;
     const x = at[0] - drag.dx;
     const y = at[1] - drag.dy;
-    // Alt places it freely; otherwise it snaps to walls within about 28px on screen, neighbours within 12px.
+    // Snapping: to walls within about 28px on screen, neighbours within 12px. Alt flips it.
     const perPx = 1 / (svgRef.current?.getScreenCTM()?.a || 1);
-    const snapped = e.altKey
+    const snapped = snap === e.altKey
       ? clampPlacement(room, c.box, { x, y, rotation: drag.placement.rotation })
       : snapPlacement({
         room, box: c.box, x, y, rotation: drag.placement.rotation,
@@ -376,7 +382,7 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
                 x={h.x} y={h.y} width={h.w} height={h.h} rx={thick / 2}
                 onPointerDown={e => onResizeDown(e, c, h.edge)}
               >
-                <title>Drag to make it {h.edge[0] === 'x' ? 'wider or narrower' : 'deeper or shallower'} (hold Alt for 1/16″ steps)</title>
+                <title>Drag to make it {h.edge[0] === 'x' ? 'wider or narrower' : 'deeper or shallower'} (hold Alt to {snap ? 'move it freely' : 'snap to walls and neighbours'})</title>
               </rect>
             ))}
           </g>

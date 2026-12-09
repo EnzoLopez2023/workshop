@@ -75,6 +75,8 @@ function buildModel(raw: unknown): CabinetModel | null {
   };
 }
 
+const SNAP_STORAGE_KEY = 'workshop.builtin.layoutSnap';
+
 const message = (err: unknown) => (err instanceof Error && err.message ? err.message : 'the request failed');
 const readStep = (v: string | null): Step => (v === 'room' || v === 'layout' || v === '3d' ? v : 'cabinets');
 
@@ -99,6 +101,12 @@ export default function BuiltinProjectPage() {
   const [layoutSave, setLayoutSave] = useState<SaveState>('idle');
   const [renaming, setRenaming] = useState<string | null>(null);
   const [resizing, setResizing] = useState(false);
+  // Snapping on the layout plan: off unless turned on, and remembered on this device.
+  const [snap, setSnapState] = useState(() => { try { return localStorage.getItem(SNAP_STORAGE_KEY) === 'on'; } catch { return false; } });
+  const setSnap = (on: boolean) => {
+    setSnapState(on);
+    try { localStorage.setItem(SNAP_STORAGE_KEY, on ? 'on' : 'off'); } catch { /* convenience only */ }
+  };
   const saveTimer = useRef<number | undefined>(undefined);
   const pendingLayout = useRef<Map<number, Placement | null> | null>(null);
   const layoutRef = useRef<HTMLDivElement>(null);
@@ -234,7 +242,13 @@ export default function BuiltinProjectPage() {
     const cabinet = project.cabinets.find(c => c.id === cabinetId);
     const model = cabinet && models.get(cabinet.design_id);
     if (!room || !model) return;
-    const snapped = snapPlacement({ room, box: model.box, x, y, rotation: placements.get(cabinetId)?.rotation ?? 0, others: others.flatMap(o => placedRects(o.placement, o.box, o.pieces).map(rect => ({ rect, bottom: o.box.minY, top: o.box.maxY }))) });
+    const rotation = placements.get(cabinetId)?.rotation ?? 0;
+    if (!snap) {
+      setPlacement(cabinetId, clampPlacement(room, model.box, { x, y, rotation }));
+      setSelected(cabinetId);
+      return;
+    }
+    const snapped = snapPlacement({ room, box: model.box, x, y, rotation, others: others.flatMap(o => placedRects(o.placement, o.box, o.pieces).map(rect => ({ rect, bottom: o.box.minY, top: o.box.maxY }))) });
     setPlacement(cabinetId, { x: snapped.x, y: snapped.y, rotation: snapped.rotation });
     setSelected(cabinetId);
   };
@@ -537,7 +551,7 @@ export default function BuiltinProjectPage() {
           <aside className="card builtin-palette" aria-labelledby="palette-title">
             <h2 id="palette-title">Cabinets</h2>
             {cabinets.length === 0 && <p className="builtin-hint">Add cabinets in step 1 first.</p>}
-            {cabinets.length > 0 && !demo && <p className="builtin-hint">Drag a cabinet onto the room, or use Place. Near a wall it turns and snaps flush.</p>}
+            {cabinets.length > 0 && !demo && <p className="builtin-hint">Drag a cabinet onto the room, or use Place.</p>}
             <ul className="builtin-palette-list">
               {cabinets.map(c => {
                 const model = models.get(c.design_id);
@@ -573,6 +587,11 @@ export default function BuiltinProjectPage() {
           <section className="card builtin-plan" aria-labelledby="plan-title">
             <div className="builtin-plan-head">
               <h2 id="plan-title"><LayoutGrid size={16} aria-hidden="true" /> Top view</h2>
+              {!demo && (
+                <label className="builtin-snap-toggle" title="Off: cabinets and edges go exactly where you drag them. Hold Alt while dragging to do the opposite.">
+                  <input type="checkbox" checked={snap} onChange={e => setSnap(e.target.checked)} /> Snap to walls &amp; cabinets
+                </label>
+              )}
               {shownOpening && (
                 <div className="builtin-selection" aria-label={`${OPENING_LABELS[shownOpening.kind]} ${openingIndex + 1} selected`}>
                   <strong>{OPENING_LABELS[shownOpening.kind]} {openingIndex + 1}</strong>
@@ -619,9 +638,10 @@ export default function BuiltinProjectPage() {
               onRemove={cid => { setPlacement(cid, null); setSelected(null); }}
               onDrop={dropAt}
               onResize={resizeFromPlan}
+              snap={snap}
               label={`Top view of the room with ${planCabinets.length} cabinet${planCabinets.length === 1 ? '' : 's'} placed. The front of each cabinet is the heavy edge.`}
             />
-            <p className="builtin-hint">The heavy edge is each cabinet’s front. Dashed cabinets hang on the wall. Cabinets snap to the walls and to each other as you drag (hold Alt to place freely). Select one and use the arrow keys to nudge (Shift for 12″), R to turn; drag its edge handles to resize it (they snap to walls and neighbours), or type an exact width and depth above. Resizing changes the saved design, so every copy follows. Windows, doors and closets slide along their wall the same way.</p>
+            <p className="builtin-hint">The heavy edge is each cabinet’s front. Dashed cabinets hang on the wall. With Snap on, cabinets snap to the walls and to each other as you drag; with it off they go exactly where you drop them (hold Alt for the opposite). Select one and use the arrow keys to nudge (Shift for 12″), R to turn; drag its edge handles to resize it (they snap to walls and neighbours), or type an exact width and depth above. Resizing changes the saved design, so every copy follows. Windows, doors and closets slide along their wall the same way.</p>
             {issues.length > 0 && (
               <ul className="builder-notes builtin-issues" role="status">{issues.map((i, n) => <li key={n}>{i.message}</li>)}</ul>
             )}
