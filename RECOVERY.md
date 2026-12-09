@@ -34,15 +34,22 @@ When `BACKUP_INTERVAL_HOURS` is greater than zero (the production default), the
 Express process performs the first backup shortly after startup and then at the
 configured interval. During capture it:
 
-1. Returns `503 recovery_backup_in_progress` for new `/api` traffic while
-   keeping `/api/health` available.
-2. Waits for all already-active API requests, including account deletion and
-   file uploads, to finish.
+1. Copies every upload into the staging bundle without following symbolic links
+   and without holding up the app. A file still being written is skipped here
+   and caught up in step 4.
+2. Holds writes: returns `503 recovery_backup_in_progress` (with
+   `Retry-After: 5`) for new `/api` traffic while keeping `/api/health`
+   available, and waits for already-active API requests, including account
+   deletion, file uploads and MakerWorld bridge jobs, to finish. The web client
+   waits out the 503 and resends, so saves are delayed rather than lost.
 3. Uses SQLite's online backup API for every legacy, seed, and per-user DB.
    This includes committed WAL content; copied `-wal`/`-shm` files are neither
    needed nor retained.
-4. Copies every upload without following symbolic links and fails if a source
-   file changes during the copy.
+4. Brings the precopied uploads up to that moment: copies files that are new or
+   changed (device, inode, size or modification time) since step 1, drops copies
+   of files that are gone, and fails if a source file changes during the copy.
+   Then it releases the hold. The hold lasts seconds rather than the minutes the
+   full upload copy takes.
 5. Runs `PRAGMA quick_check` and `PRAGMA foreign_key_check` on every snapshot,
    verifies that every DB file reference exists in the copied uploads, hashes
    every file with SHA-256, and writes a checksummed manifest.

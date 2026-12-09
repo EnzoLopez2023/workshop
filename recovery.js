@@ -300,6 +300,69 @@ async function copyStableFile(sourcePath, destinationPath) {
     throw new Error(`source changed while it was copied: ${sourcePath}`);
   }
   await syncFile(destinationPath);
+  return fileSignature(after);
+}
+
+/** What says a file is unchanged since it was copied: same file, size and modification time. */
+function fileSignature(info) {
+  return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}`;
+}
+
+/**
+ * Copies every upload into the staging bundle without holding anything up. Files that are
+ * still being written may fail their stability check here; they're left for the
+ * reconcile pass, which runs while writes are held.
+ */
+async function precopyUploads(uploadsPath, stagingPath) {
+  const copied = new Map();
+  if (!await assertDirectory(uploadsPath, { allowMissing: true })) return copied;
+  let uploads;
+  try {
+    uploads = await walkRegularFiles(uploadsPath);
+  } catch (error) {
+    // Something moved under the walk; the reconcile pass copies everything while writes are held.
+    if (error?.code === 'ENOENT') return copied;
+    throw error;
+  }
+  for (const upload of uploads) {
+    const destinationPath = safeJoin(stagingPath, `uploads/${upload.relativePath}`);
+    try {
+      copied.set(upload.relativePath, await copyStableFile(upload.fullPath, destinationPath));
+    } catch (error) {
+      if (error?.code === 'ENOENT' || /source changed while it was copied/.test(error?.message ?? '')) {
+        await rm(destinationPath, { force: true });
+        continue;
+      }
+      throw error;
+    }
+  }
+  return copied;
+}
+
+/**
+ * Brings the precopied uploads up to the moment the databases were captured: copies files
+ * that are new or changed since the precopy and drops copies of files that are gone. Runs
+ * while writes are held, so it only touches what changed in the meantime.
+ */
+async function reconcileUploads(uploadsPath, stagingPath, copied) {
+  const present = await assertDirectory(uploadsPath, { allowMissing: true })
+    ? await walkRegularFiles(uploadsPath)
+    : [];
+  const current = new Set();
+  for (const upload of present) {
+    current.add(upload.relativePath);
+    const signature = fileSignature(await stat(upload.fullPath, { bigint: true }));
+    if (copied.get(upload.relativePath) === signature) continue;
+    const destinationPath = safeJoin(stagingPath, `uploads/${upload.relativePath}`);
+    await rm(destinationPath, { force: true });
+    copied.set(upload.relativePath, await copyStableFile(upload.fullPath, destinationPath));
+  }
+  for (const relativePath of [...copied.keys()]) {
+    if (current.has(relativePath)) continue;
+    await rm(safeJoin(stagingPath, `uploads/${relativePath}`), { force: true });
+    copied.delete(relativePath);
+  }
+  return [...current].sort((a, b) => a.localeCompare(b));
 }
 
 function readPragmaScalar(db, pragma) {
@@ -728,6 +791,11 @@ export async function createBackupBundle(options) {
     lockStaleMs = 6 * 60 * 60 * 1_000,
     now = () => new Date(),
     idFactory = () => randomUUID(),
+    // Holds application writes and resolves to a function that lets them go again. Only the
+    // database capture and the uploads that changed since the precopy happen inside the hold;
+    // copying the uploads, hashing and verifying happen outside it. Left out, nothing is held
+    // here (the caller quiesces around the whole call, or nothing is writing).
+    holdWrites = async () => () => undefined,
   } = options;
   if (![dbPath, seedDbPath, usersDir, uploadsPath, backupRoot].every(Boolean)) {
     throw new Error('all recovery storage paths are required');
@@ -763,14 +831,28 @@ export async function createBackupBundle(options) {
   try {
     await cleanupStagingDirectories(resolvedBackupRoot);
     await mkdir(stagingPath);
-    const databaseSources = await collectDatabaseSources({ dbPath, seedDbPath, usersDir });
+    const copiedUploads = await precopyUploads(uploadsPath, stagingPath);
+
+    // Inside the hold: a consistent capture of every database and the uploads they can name.
+    const captured = [];
+    let uploadPathsCaptured;
+    const resumeWrites = await holdWrites();
+    try {
+      const databaseSources = await collectDatabaseSources({ dbPath, seedDbPath, usersDir });
+      for (const database of databaseSources) {
+        const destinationPath = safeJoin(stagingPath, database.bundlePath);
+        await backupDatabase(database.sourcePath, destinationPath);
+        captured.push({ database, destinationPath });
+      }
+      uploadPathsCaptured = await reconcileUploads(uploadsPath, stagingPath, copiedUploads);
+    } finally {
+      await resumeWrites();
+    }
+
     const fileRecords = [];
     const databaseRecords = [];
     const databaseInspections = [];
-
-    for (const database of databaseSources) {
-      const destinationPath = safeJoin(stagingPath, database.bundlePath);
-      await backupDatabase(database.sourcePath, destinationPath);
+    for (const { database, destinationPath } of captured) {
       const inspection = inspectDatabase(destinationPath);
       fileRecords.push(await fileRecord('sqlite', database.bundlePath, destinationPath));
       databaseRecords.push({
@@ -786,14 +868,9 @@ export async function createBackupBundle(options) {
       databaseInspections.push({ ...inspection, path: database.bundlePath });
     }
 
-    const uploadFiles = await assertDirectory(uploadsPath, { allowMissing: true })
-      ? await walkRegularFiles(uploadsPath)
-      : [];
-    for (const upload of uploadFiles) {
-      const bundlePath = `uploads/${upload.relativePath}`;
-      const destinationPath = safeJoin(stagingPath, bundlePath);
-      await copyStableFile(upload.fullPath, destinationPath);
-      fileRecords.push(await fileRecord('upload', bundlePath, destinationPath));
+    for (const relativePath of uploadPathsCaptured) {
+      const bundlePath = `uploads/${relativePath}`;
+      fileRecords.push(await fileRecord('upload', bundlePath, safeJoin(stagingPath, bundlePath)));
     }
 
     fileRecords.sort((a, b) => a.path.localeCompare(b.path));

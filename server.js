@@ -1173,11 +1173,22 @@ function runRecoveryBackup({ onVerified = () => undefined } = {}) {
     throw new TypeError('onVerified must be a function');
   }
 
-  const run = (async () => {
+  // Writes are held only while the databases are captured and the uploads that changed since
+  // the precopy are caught up — seconds, not the minutes the whole bundle takes.
+  const holdWrites = async () => {
     recoveryCaptureActive = true;
     try {
       await waitForStorageQuiescence(storageConfig.backupQuiesceTimeoutMs);
+    } catch (error) {
+      recoveryCaptureActive = false;
+      throw error;
+    }
+    return () => { recoveryCaptureActive = false; };
+  };
+  const run = (async () => {
+    try {
       return await createBackupBundle({
+        holdWrites,
         dbPath: DB_PATH,
         seedDbPath: SEED_DB_PATH,
         usersDir: USERS_DIR,

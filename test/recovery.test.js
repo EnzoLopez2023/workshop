@@ -340,3 +340,52 @@ test('Express recovery capture uses the configured per-user DB and upload roots'
     rmSync(storage.root, { recursive: true, force: true });
   }
 });
+
+test('uploads are copied before writes are held; the hold catches up only what changed', async () => {
+  const storage = makeStorageRoot();
+  const userDbName = '22222222-2222-4222-8222-222222222222.db';
+  const sourceDb = createUserDatabase(join(storage.usersDir, userDbName), 'kept.jpg');
+  writeFileSync(join(storage.uploadsPath, 'kept.jpg'), 'kept');
+  writeFileSync(join(storage.uploadsPath, 'changed.jpg'), 'before');
+  writeFileSync(join(storage.uploadsPath, 'deleted.jpg'), 'gone soon');
+  const events = [];
+
+  try {
+    const created = await createBackupBundle(backupOptions(storage, {
+      holdWrites: async () => {
+        // By now every upload has been copied into staging, outside the hold. Between the
+        // precopy and the hold a save adds a photo, rewrites one and deletes another.
+        const staged = readdirSync(storage.backupRoot).find(name => name.includes('.tmp-'));
+        events.push(['precopied', readdirSync(join(storage.backupRoot, staged, 'uploads')).sort()]);
+        writeFileSync(join(storage.uploadsPath, 'added.jpg'), 'new photo');
+        writeFileSync(join(storage.uploadsPath, 'changed.jpg'), 'after, and longer');
+        rmSync(join(storage.uploadsPath, 'deleted.jpg'));
+        sourceDb.prepare(`INSERT INTO project_images (file_path) VALUES (?)`).run('added.jpg');
+        events.push(['hold']);
+        return () => { events.push(['resume']); };
+      },
+    }));
+    assert.deepEqual(events, [['precopied', ['changed.jpg', 'deleted.jpg', 'kept.jpg']], ['hold'], ['resume']]);
+    assert.deepEqual(readdirSync(join(created.bundlePath, 'uploads')).sort(), ['added.jpg', 'changed.jpg', 'kept.jpg']);
+    assert.equal(readFileSync(join(created.bundlePath, 'uploads', 'changed.jpg'), 'utf8'), 'after, and longer');
+    assert.equal(created.manifest.uploads.referencedFileCount, 2);
+    assert.equal((await verifyBackupBundle(created.bundlePath)).uploadCount, 3);
+  } finally {
+    sourceDb.close();
+    rmSync(storage.root, { recursive: true, force: true });
+  }
+});
+
+test('writes are let go again when the capture fails inside the hold', async () => {
+  const storage = makeStorageRoot();
+  writeFileSync(storage.dbPath, 'not a database');
+  let held = false;
+  try {
+    await assert.rejects(createBackupBundle(backupOptions(storage, {
+      holdWrites: async () => { held = true; return () => { held = false; }; },
+    })));
+    assert.equal(held, false);
+  } finally {
+    rmSync(storage.root, { recursive: true, force: true });
+  }
+});
