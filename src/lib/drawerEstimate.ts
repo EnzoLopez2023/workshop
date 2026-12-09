@@ -9,7 +9,7 @@ export type DrawerPriceKey =
   | 'sheetCase' | 'sheetBox' | 'sheetThin' | 'sheetThick' | 'slidePair' | 'blumPair' | 'feetPack' | 'caster'
   | 'glue' | 'caseScrews' | 'frontScrews' | 'brads' | 'antiTip' | 'edgeBanding' | 'finish'
   | 'shims' | 'baseboardFt'
-  | 'deskLeg'
+  | 'deskLeg' | 'tableFrame'
   | 'shelfPin' | 'hinge' | 'doorPull' | 'bumper' | 'crownFt' | 'butcherBlock' | 'figure8' | 'ledStrip' | 'grommet' | 'pegboard';
 
 export type DrawerPrices = Record<DrawerPriceKey, number>;
@@ -146,6 +146,16 @@ export function drawerHardwareList(plan: DrawerPlan, config: DrawerConfig, units
     const h = plan.desk.openEnd.height;
     items.push({ key: 'desk-legs', name: `Desk legs, ${f(h)} (or adjustable to it)`, qty: 2, unit: 'ea',
       note: 'With mounting plates; screw the plates up into the desk top.', priceKey: 'deskLeg', url: amazonSearch(`desk leg ${Math.round(h)} inch adjustable`) });
+  }
+
+  // A top with no units on bought steel frames: one frame per support.
+  const tbl = plan.desk?.table;
+  if (tbl && tbl.support !== 'panels') {
+    const kind = tbl.support === 't-frame' ? 'T-frame' : 'C-frame';
+    const span = Math.min(...tbl.supports.map(s => s.to - s.from));
+    items.push({ key: 'table-frames', name: `${kind} table legs, ${f(tbl.height)} tall, ${f(span)} front to back (or close)`, qty: tbl.supports.length, unit: 'ea',
+      note: `Steel, with a crossbar between them${tbl.corner ? ' along the back and the return' : ''}; screwed up into the top.`, priceKey: 'tableFrame',
+      url: amazonSearch(`${kind.toLowerCase()} table legs ${Math.round(tbl.height)} inch`) });
   }
 
   const partCount = plan.parts.reduce((sum, p) => sum + p.qty, 0);
@@ -313,7 +323,8 @@ export function drawerHardwareList(plan: DrawerPlan, config: DrawerConfig, units
   const area = plan.parts.reduce((sum, p) => sum + p.qty * p.length * p.width * 2, 0) / 144;
   items.push({ key: 'finish', name: 'Finish (paint, poly, or oil)', qty: Math.max(1, Math.ceil(area * 2 / 100)), unit: 'quart', note: `About ${Math.round(area)} sq ft, two coats.`, priceKey: 'finish', optional: true });
 
-  return items;
+  // A top with no units has no drawer fronts to screw on.
+  return plan.desk?.table ? items.filter(i => i.key !== 'front-screws') : items;
 }
 
 /** The sheet price key for a thickness: case stock, box stock, or thin back/bottom stock. */
@@ -345,6 +356,7 @@ export function defaultDrawerPrices(): DrawerPrices {
     shims: 6,
     baseboardFt: 1.6,
     deskLeg: 15,
+    tableFrame: 45,
     shelfPin: 0.15,
     hinge: 4,
     doorPull: 4,
@@ -377,6 +389,7 @@ export const DRAWER_PRICE_LABELS: Record<DrawerPriceKey, string> = {
   shims: 'Shims, per pack',
   baseboardFt: 'Baseboard molding, per foot',
   deskLeg: 'Desk leg, each',
+  tableFrame: 'Steel C- or T-frame table leg, each',
   shelfPin: 'Shelf pin, each',
   hinge: 'Door hinge, each',
   doorPull: 'Door knob or pull, each',

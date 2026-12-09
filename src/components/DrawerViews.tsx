@@ -5,6 +5,7 @@
 import { DimH, DimV } from './builderControls';
 import { DESK_LEG_INSET, DESK_LEG_SIZE, FOOT_SIZE, FOOT_INSET, type DrawerConfig, type DrawerPlan } from '../lib/drawerUnit';
 import { bookcaseSideCut } from '../lib/drawerBookcase';
+import { tableSolids } from '../lib/drawerTable';
 
 type Shape =
   | { kind: 'rect'; x: number; y: number; w: number; h: number; cls: string }
@@ -231,5 +232,36 @@ export function TopView({ plan, config, fmt }: ViewProps) {
     <View shapes={shapes} fmt={fmt} vertical={[span]} horizontal={[0, width]}
       label={`Top view: ${fmt(width)} wide, ${fmt(span[1] - span[0])} deep`}
       caption="Top view: front at the bottom; dashed outlines are the tops above" />
+  );
+}
+
+/**
+ * A top with no cabinets: front, side and top views drawn straight from its parts — the top
+ * (and its return), the side panels or steel frames, and the rails.
+ */
+export function TableViews({ plan, config, fmt }: ViewProps) {
+  const table = plan.desk?.table;
+  if (!table) return null;
+  const boxes = tableSolids(table, config.thickness).flatMap(s => (s.shape === 'box' ? [s] : []));
+  const cls = (name: string, kind: string) => (kind === 'pin' ? 'drawer-foot' : /top$/i.test(name) ? 'shelf-ply' : 'shelf-ply is-shelf');
+  const H = plan.desk!.height;
+  const front = boxes.map(b => rect(b.min[0], b.min[1], b.max[0], b.max[1], cls(b.name, b.kind)));
+  const side = boxes.map(b => rect(b.min[2], b.min[1], b.max[2], b.max[1], cls(b.name, b.kind)));
+  // From above the top hides what's under it, so draw it see-through over the supports.
+  const top = [
+    ...boxes.filter(b => !/top$/i.test(b.name)).map(b => rect(b.min[0], b.min[2], b.max[0], b.max[2], cls(b.name, b.kind))),
+    ...boxes.filter(b => /top$/i.test(b.name)).map(b => rect(b.min[0], b.min[2], b.max[0], b.max[2], 'drawer-overhead')),
+  ];
+  return (
+    <div className="builder-drawings">
+      <View shapes={front} fmt={fmt} vertical={[[0, table.height], [0, H]]}
+        label={`Front view: ${fmt(table.extent.x1 - table.extent.x0)} wide, ${fmt(H)} tall`} caption="Front view" />
+      <div className="builder-views">
+        <View shapes={side} fmt={fmt} vertical={[[0, H]]}
+          label={`Side view: ${fmt(table.extent.z1 - table.extent.z0)} deep`} caption="Side view, from the right: front at the left" />
+        <View shapes={top} fmt={fmt} vertical={[]}
+          label="Top view" caption="From above: front at the bottom, the top dashed over its supports" />
+      </div>
+    </div>
   );
 }

@@ -446,6 +446,8 @@ function pullTemplate(id: string, title: string, partLength: number, shape: Notc
 }
 
 export function drawerJigs(plan: DrawerPlan, config: DrawerConfig, f: (inches: number) => string): DrawerJig[] {
+  // A top with no units has no drawers, doors or slides to make jigs for.
+  if (plan.desk?.table) return [];
   const jigs: DrawerJig[] = [];
   const pull = config.pull.enabled ? config.pull : null;
   const frontPart = plan.parts.find(p => p.name.startsWith('Drawer front'));

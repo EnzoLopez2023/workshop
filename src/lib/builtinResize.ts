@@ -99,6 +99,8 @@ function mutators(raw: Raw, axis: ResizeAxis): Mutator[] {
   }
 
   if (desk && desk.enabled === true) {
+    // A corner top with no units reaches forward by its return's length.
+    if (axis === 'depth' && obj(desk.corner)) return [(d, delta) => add((cfg(d).desk as Raw).corner as Raw, 'length', delta)];
     return axis === 'width'
       ? [(d, delta) => add(cfg(d).desk as Raw, 'width', delta)]
       : [

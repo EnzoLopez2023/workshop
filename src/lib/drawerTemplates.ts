@@ -5,6 +5,7 @@
 import { doorNotch, doorNotchCenter, frontNotch, handHole, notchedOutline, stadiumOutline, type DrawerDesignFields, type DrawerPlan, type FingerPull } from './drawerUnit.ts';
 import { bookcaseToFields, DEFAULT_BOOKCASE } from './drawerBookcase.ts';
 import { lengthToField } from './shelving.ts';
+import { tableSolids } from './drawerTable.ts';
 import { DEFAULT_RUN, runToFields, type RunConfig } from './drawerRun.ts';
 
 export interface DrawerTemplate {
@@ -79,6 +80,28 @@ export const DRAWER_TEMPLATES: DrawerTemplate[] = [
         sections: [{ kind: 'cabinet' }, { kind: 'desk', width: 30 }],
         corner: { side: 'right', wallLength: 72, end: 'open', sections: [{ kind: 'desk', width: 30 }, { kind: 'cabinet', mirror: true }] },
       }),
+    },
+  },
+  {
+    id: 'countertop-legs',
+    name: 'Countertop on legs',
+    description: 'Just a top, no cabinets: a 72″ × 25″ double-layer plywood counter at 36″ on two steel C-frame legs set 3″ in from the ends. Switch to side panels or T-frame legs, or move the legs in, under Top & supports.',
+    fields: {
+      // No cabinet is built; these only keep the unit's own fields sensible if you add units later.
+      width: '18', height: '28 1/2', depth: '23 7/8', heightMode: 'overall', drawers: 3, base: 'none',
+      desk: true, deskLayout: 'none', deskSupport: 'c-frame', deskWidth: '72', deskHeight: '36', deskDepth: '25', deskTopLayers: 2,
+      deskInsetEnds: '3', deskInsetFront: '1', deskCorner: false,
+    },
+  },
+  {
+    id: 'corner-countertop-legs',
+    name: 'Corner countertop on legs',
+    description: 'An L-shaped top into a corner with no cabinets: 72″ along the back wall and a 60″ return, both 25″ deep, at 30″ on steel C-frame legs — one at each end and two at the corner.',
+    fields: {
+      // No cabinet is built; these only keep the unit's own fields sensible if you add units later.
+      width: '18', height: '28 1/2', depth: '23 7/8', heightMode: 'overall', drawers: 3, base: 'none',
+      desk: true, deskLayout: 'none', deskSupport: 'c-frame', deskWidth: '72', deskHeight: '30', deskDepth: '25', deskTopLayers: 2,
+      deskInsetEnds: '3', deskInsetFront: '1', deskCorner: true, deskCornerSide: 'right', deskReturnLength: '60', deskReturnDepth: '25',
     },
   },
   {
@@ -240,6 +263,7 @@ export const DRAWER_TEMPLATES: DrawerTemplate[] = [
 
 /** A front elevation with the notched fronts, as a standalone SVG string. */
 export function drawerThumbnailSvg(plan: DrawerPlan, pull: FingerPull, size = 120, frontColor = '#f4f1ea'): string {
+  if (plan.desk?.table) return tableThumbnailSvg(plan, size);
   const bl = plan.blind;
   // A blind corner cabinet: the opening plus the blind side beside it.
   const W = bl ? bl.totalWidth : plan.overallWidth;
@@ -275,4 +299,21 @@ export function drawerThumbnailSvg(plan: DrawerPlan, pull: FingerPull, size = 12
 
 export function drawerThumbnailDataUrl(plan: DrawerPlan, pull: FingerPull, size = 120, frontColor?: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawerThumbnailSvg(plan, pull, size, frontColor))}`;
+}
+
+/** A top with no units: its front view, the top over its side panels or steel legs. */
+function tableThumbnailSvg(plan: DrawerPlan, size: number): string {
+  const t = plan.desk!.table!;
+  const boxes = tableSolids(t, 0.75).flatMap(s => (s.shape === 'box' ? [s] : []));
+  const W = t.extent.x1 - t.extent.x0;
+  const H = plan.desk!.height;
+  const pad = Math.max(W, H) * 0.06;
+  const scale = size / Math.max(W + 2 * pad, H + 2 * pad);
+  const sw = (W / 90).toFixed(3);
+  // Back to front, so the nearer parts draw over the ones behind.
+  const rects = [...boxes].sort((a, b) => b.max[2] - a.max[2]).map(b => {
+    const fill = b.kind === 'pin' ? '#3a3f44' : /top$/.test(b.name) ? '#d8b98c' : '#c9a979';
+    return `<rect x="${(b.min[0] - t.extent.x0).toFixed(3)}" y="${(H - b.max[1]).toFixed(3)}" width="${(b.max[0] - b.min[0]).toFixed(3)}" height="${(b.max[1] - b.min[1]).toFixed(3)}" fill="${fill}" stroke="#15332e" stroke-width="${sw}"/>`;
+  }).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${((W + 2 * pad) * scale).toFixed(1)}" height="${((H + 2 * pad) * scale).toFixed(1)}" viewBox="${-pad} ${-pad} ${W + 2 * pad} ${H + 2 * pad}">${rects}</svg>`;
 }

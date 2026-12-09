@@ -80,10 +80,11 @@ import {
 import { DRAWER_TEMPLATES, drawerThumbnailDataUrl, type DrawerTemplate } from '../lib/drawerTemplates';
 import { BOOKCASE_LENGTH_KEYS, bookcaseFromFields, bookcaseSideCut, bookcaseToFields, valanceSpan, type BookcasePlan } from '../lib/drawerBookcase';
 import { runFromFields, runToFields } from '../lib/drawerRun';
+import { TABLE_SUPPORTS } from '../lib/drawerTable';
 import DrawerRunFields from '../components/DrawerRunFields';
 import DrawerSelectionInspector, { runChips } from '../components/DrawerSelectionInspector';
 import { resizeDesign } from '../lib/builtinResize';
-import { SideView, TopView } from '../components/DrawerViews';
+import { SideView, TableViews, TopView } from '../components/DrawerViews';
 import { cabinetBox } from '../lib/builtinRoom';
 import { scrollToSetting } from '../components/scrollToSetting';
 import { useWorkbenchTop } from '../components/useWorkbenchTop';
@@ -180,6 +181,13 @@ const DEFAULT_FORM: FormState = {
   deskDepth: EXTRA_FIELD_DEFAULTS.deskDepth,
   deskTopLayers: EXTRA_FIELD_DEFAULTS.deskTopLayers,
   deskOpenEnd: 'legs',
+  deskSupport: 'c-frame',
+  deskInsetEnds: '3',
+  deskInsetFront: '1',
+  deskCorner: false,
+  deskCornerSide: 'right',
+  deskReturnLength: '60',
+  deskReturnDepth: '24',
   blind: false,
   blindSide: 'right',
   blindWidth: '27',
@@ -213,6 +221,7 @@ const LENGTH_FIELDS = [
   'thickness', 'width', 'height', 'depth', 'gap', 'pullWidth', 'pullDepth',
   'boxThickness', 'bottomThickness', 'backThickness', 'footHeight', 'casterHeight',
   'insertThickness', 'doorShelfThickness', 'cubbyShelfThickness', 'markerDiameter', 'markerLength', 'markerSpacing', 'deskWidth', 'deskHeight', 'deskDepth',
+  'deskInsetEnds', 'deskInsetFront', 'deskReturnLength', 'deskReturnDepth',
   'mountHeight', 'cleatHeight', 'toolBoardThickness', 'toolPocketDepth', 'toolClearance',
   'scribe', 'kickHeight', 'kickSetback', 'baseboardHeight', 'baseboardThickness',
   'hardwareSpacing', 'doorHardwareSpacing', 'profileRail', 'profileDepth', 'blindWidth', 'outletHeight',
@@ -307,6 +316,17 @@ const DESK_LAYOUT_OPTIONS = [
   { value: 'both', label: 'Unit at each end' },
   { value: 'left', label: 'Left only' },
   { value: 'right', label: 'Right only' },
+  { value: 'none', label: 'None' },
+] as const;
+
+const TABLE_SHAPE_OPTIONS = [
+  { value: 'straight', label: 'Straight' },
+  { value: 'corner', label: 'Corner (L)' },
+] as const;
+
+const TABLE_CORNER_SIDES = [
+  { value: 'left', label: 'Left end' },
+  { value: 'right', label: 'Right end' },
 ] as const;
 
 const DESK_OPEN_END_OPTIONS = [
@@ -535,7 +555,16 @@ function toConfig(form: FormState): { config: DrawerConfig | null; fieldErrors: 
     else lockedHeight = v;
   }
   const desk = form.desk
-    ? { enabled: true, layout: form.deskLayout, width: num('deskWidth'), height: lockedHeight ?? num('deskHeight'), depth: num('deskDepth'), topLayers: form.deskTopLayers, openEnd: form.deskOpenEnd ?? 'legs', ...(form.deskGrommets ? { grommets: form.deskGrommets } : {}) }
+    ? {
+      enabled: true, layout: form.deskLayout, width: num('deskWidth'), height: lockedHeight ?? num('deskHeight'), depth: num('deskDepth'), topLayers: form.deskTopLayers, openEnd: form.deskOpenEnd ?? 'legs', ...(form.deskGrommets ? { grommets: form.deskGrommets } : {}),
+      // Just the top: its supports, how far they're set in, and an L round a corner.
+      ...(form.deskLayout === 'none' ? {
+        support: form.deskSupport ?? 'c-frame',
+        insetEnds: num('deskInsetEnds', { allowZero: true }),
+        insetFront: num('deskInsetFront', { allowZero: true }),
+        ...(form.deskCorner ? { corner: { side: form.deskCornerSide ?? 'right', length: num('deskReturnLength'), depth: num('deskReturnDepth') } } : {}),
+      } : {}),
+    }
     : undefined;
   const blind = form.blind ? { side: form.blindSide ?? 'right', width: num('blindWidth') } : undefined;
   const outlet = form.outlet ? { height: num('outletHeight') } : undefined;
@@ -1408,6 +1437,112 @@ export default function DrawerBuilder() {
           : notFloor ? `A blind corner cabinet stands on the floor, and this one ${notFloor}. Set the mounting to the floor.` : undefined,
   };
 
+  /** Just a top on panels or legs: the cabinet's own settings don't apply, so only the top's show. */
+  const tableOnly = form.desk && form.deskLayout === 'none';
+  const unitsFieldset = (
+          <fieldset className="shelf-group" data-tour="fs-units">
+              <legend>Units</legend>
+              <SegmentedControl label="Units" value={units} options={UNIT_OPTIONS} onChange={next => setForm(prev => convertForm(prev, next))} />
+              <p className="shelf-group-note">
+                Switching converts every size. Any box also takes the other unit: type <kbd>18mm</kbd> or <kbd>3/4"</kbd>.
+              </p>
+            </fieldset>
+  );
+  const tk = plan?.desk?.table ?? null;
+  const supportWord = form.deskSupport === 'panels' ? 'side panels' : form.deskSupport === 't-frame' ? 'T-frame legs' : 'C-frame legs';
+  const deskFieldset = (
+    <fieldset className="shelf-group" data-tour="fs-desk" data-part="desk">
+      <legend>{tableOnly ? 'Top' : 'Desk'}</legend>
+      {!tableOnly && (
+        <Toggle
+          disabledReason={form.desk ? undefined : blockers.desk}
+          label="Put the units under a desk top"
+          checked={form.desk}
+          hint="Like a desk on two ALEX units: a plywood top on one unit at each end, or one unit at one end. The units are sized to fit under it. Or no units at all: just the top, on side panels or legs."
+          onChange={desk => update({ desk })}
+        />
+      )}
+      {form.desk && (
+        <>
+          <SegmentedControl label="Units under it" value={form.deskLayout} options={DESK_LAYOUT_OPTIONS} onChange={deskLayout => update({ deskLayout })} />
+          {(form.deskLayout === 'left' || form.deskLayout === 'right') && (
+            <div className="shelf-height-mode">
+              <SegmentedControl label={`${form.deskLayout === 'left' ? 'Right' : 'Left'} end`} value={form.deskOpenEnd ?? 'legs'} options={DESK_OPEN_END_OPTIONS} onChange={deskOpenEnd => update({ deskOpenEnd })} />
+              <small>{(form.deskOpenEnd ?? 'legs') === 'legs'
+                ? 'Two bought desk legs hold up the other end, like the IKEA desks — screwed up into the top on mounting plates.'
+                : form.deskOpenEnd === 'ledger'
+                  ? 'The other end butts into a cabinet, like a peninsula off a hutch: a ledger screwed to that cabinet carries the top. Match the desk height to the cabinet’s countertop.'
+                  : 'A plywood end panel holds up the other end, with a rail under the back of the top so the desk can’t rack.'}</small>
+            </div>
+          )}
+          {tableOnly && (
+            <div className="shelf-height-mode">
+              <SegmentedControl label="Held up by" value={form.deskSupport ?? 'c-frame'} options={TABLE_SUPPORTS} onChange={deskSupport => update({ deskSupport })} />
+              <small>{form.deskSupport === 'panels'
+                ? 'A plywood panel under each end, with a rail under the back of the top so it can’t rack.'
+                : form.deskSupport === 't-frame'
+                  ? 'Bought steel T-frame legs: the post in the middle, a foot on the floor and an arm under the top running front to back.'
+                  : 'Bought steel C-frame legs: the post at the back, so nothing’s in the way of your feet at the front.'}</small>
+            </div>
+          )}
+          {tableOnly && (
+            <SegmentedControl label="Shape" value={form.deskCorner ? 'corner' : 'straight'} options={TABLE_SHAPE_OPTIONS} onChange={v => update({ deskCorner: v === 'corner' })} />
+          )}
+          <div className="shelf-field-grid">
+            <LengthField unit={units} label={tableOnly ? 'Width' : 'Desk width'} value={form.deskWidth} error={fieldErrors.deskWidth}
+              hint={tableOnly
+                ? (form.deskCorner ? 'Along the back wall, corner included.' : 'End to end.')
+                : plan?.desk ? `${fmt(Math.max(plan.desk.knee, 0))} to sit in ${form.deskLayout === 'both' ? 'between the units' : `beside the unit, inside the ${form.deskOpenEnd === 'panel' ? 'end panel' : form.deskOpenEnd === 'ledger' ? 'ledger' : 'legs'}`}` : undefined} onChange={deskWidth => update({ deskWidth })} />
+            <LengthField unit={units} label={tableOnly ? 'Height' : 'Desk height'} value={lockOn ? form.lockedHeight ?? '' : form.deskHeight} error={lockOn ? undefined : fieldErrors.deskHeight} disabled={lockOn}
+              hint={lockOn ? 'Held by the height lock (under Size).' : tableOnly ? 'Floor to the top: 29–30″ to sit at, 36″ for a counter, 38–40″ to stand at.' : plan?.desk ? `Units ${fmt(plan.desk.height - plan.desk.topThickness)} tall` : 'Floor to the top; 29–30″ is typical.'} onChange={deskHeight => update({ deskHeight })} />
+            <LengthField unit={units} label={tableOnly ? 'Depth' : 'Desk depth'} value={form.deskDepth} error={fieldErrors.deskDepth} onChange={deskDepth => update({ deskDepth })} />
+          </div>
+          {tableOnly && form.deskCorner && (
+            <>
+              <SegmentedControl label="Return at the" value={form.deskCornerSide ?? 'right'} options={TABLE_CORNER_SIDES} onChange={deskCornerSide => update({ deskCornerSide })} />
+              <div className="shelf-field-grid">
+                <LengthField unit={units} label="Return length" value={form.deskReturnLength} error={fieldErrors.deskReturnLength}
+                  hint="From the back wall to the end of the return." onChange={deskReturnLength => update({ deskReturnLength })} />
+                <LengthField unit={units} label="Return depth" value={form.deskReturnDepth} error={fieldErrors.deskReturnDepth}
+                  hint="Across the return." onChange={deskReturnDepth => update({ deskReturnDepth })} />
+              </div>
+            </>
+          )}
+          {tableOnly && (
+            <div className="shelf-field-grid">
+              <LengthField unit={units} label="Set in from the ends" value={form.deskInsetEnds} error={fieldErrors.deskInsetEnds}
+                hint={`How far the ${supportWord} sit in from the ends of the top — the overhang. 0 for flush.`} onChange={deskInsetEnds => update({ deskInsetEnds })} />
+              <LengthField unit={units} label="Set in from front & back" value={form.deskInsetFront} error={fieldErrors.deskInsetFront}
+                hint="How far they stop short of the front and back edges." onChange={deskInsetFront => update({ deskInsetFront })} />
+            </div>
+          )}
+          {tk && (
+            <p className="shelf-group-note">
+              {fmt(Math.max(tk.knee, 0))} to sit in under the top{tk.returnKnee !== null ? `, ${fmt(Math.max(tk.returnKnee, 0))} under the return` : ''}; {fmt(tk.height)} clear under it.
+            </p>
+          )}
+          {!tableOnly && plan?.desk && plan.desk.knee < 24 && (
+            <p className="shelf-group-note">
+              You sit {form.deskLayout === 'both' ? 'between the units' : 'beside the unit'}, so that space needs {fmt(24)} or so (at least {fmt(20)}).{' '}
+              <Button variant="ghost" onClick={() => update({ deskWidth: lengthToField(plan.desk!.width - plan.desk!.knee + 24, units) })}>
+                Widen the desk to {fmt(plan.desk.width - plan.desk.knee + 24)}
+              </Button>
+            </p>
+          )}
+          <SegmentedControl label="Top" value={String(form.deskTopLayers) as '1' | '2'} options={TOP_LAYER_OPTIONS} onChange={v => update({ deskTopLayers: v === '1' ? 1 : 2 })} />
+          <div className="form-field">
+            <span className="form-field-label" id="desk-grommets">Cord grommets</span>
+            <Stepper labelledBy="desk-grommets" value={form.deskGrommets ?? 0} min={0} max={4} onChange={deskGrommets => update({ deskGrommets })} noun="grommet" />
+            <small>{fmt(2)} holes along the back over the knee space, for monitor and charger cords.</small>
+          </div>
+          {!tableOnly && form.heightMode === 'fronts' && (
+            <small>With “Each front”, the fronts must add up to the space under the top — use “Make equal” to fit them.</small>
+          )}
+        </>
+      )}
+    </fieldset>
+  );
+
   return (
     <PageFrame maxWidth={2000} className="shelf-page wb-page">
       <header className="wb-topbar">
@@ -1600,15 +1735,15 @@ export default function DrawerBuilder() {
             <button type="button" className="wb-tree-item is-root is-active" onClick={() => configRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}>
               <ChevronDown size={14} aria-hidden="true" /> Built-in unit
             </button>
-            {steps.map(step => (
+            {(tableOnly ? steps.filter(x => x.id === 'drawer-step-size' || x.id === 'drawer-step-materials') : steps).map(step => (
               <button key={step.id} type="button" className="wb-tree-item is-child" onClick={() => gotoStep(step.id)}>
-                {step.label}
+                {tableOnly && step.id === 'drawer-step-size' ? 'Top & supports' : step.label}
                 {step.badge && <span className="wb-tree-badge">{step.badge}</span>}
               </button>
             ))}
             {plan && valid && (
               <>
-                <div className="wb-tree-label">Drawers · {plan.drawers.length}</div>
+                {!tableOnly && <div className="wb-tree-label">Drawers · {plan.drawers.length}</div>}
                 {plan.drawers.map(d => (
                   <button key={d.index} type="button" className={`wb-tree-part is-pickable${pickedPart === `pos:${d.index}` ? ' is-active' : ''}`} aria-pressed={pickedPart === `pos:${d.index}`}
                     onClick={() => selectDrawer(d.index)}>
@@ -1632,7 +1767,13 @@ export default function DrawerBuilder() {
             <h2 id="drawer-preview-title" className="sr-only">Preview</h2>
             {plan && config && (
               <dl className="shelf-summary">
-                {plan.desk ? (
+                {plan.desk?.table ? (
+                  <>
+                    <Stat label="Top" value={`${fmt(plan.desk.width)} × ${fmt(plan.desk.depth)}${plan.desk.table.corner ? ` + ${fmt(plan.desk.table.corner.length - plan.desk.depth)} return` : ''}`} />
+                    <Stat label="Height" value={fmt(plan.desk.height)} />
+                    <Stat label="Room to sit" value={fmt(Math.max(plan.desk.knee, 0))} />
+                  </>
+                ) : plan.desk ? (
                   <>
                     <Stat label="Desk" value={`${fmt(plan.desk.width)} × ${fmt(plan.desk.height)}`} />
                     <Stat label="Units" value={`${plan.unitCount} × ${fmt(plan.overallWidth)}`} />
@@ -1647,14 +1788,14 @@ export default function DrawerBuilder() {
                     <Stat label="Overall depth" value={fmt(plan.overallDepth)} />
                   </>
                 )}
-                <Stat
+                {!plan.desk?.table && <Stat
                   label="Slides"
                   value={plan.slideLength > 0
                     ? [...new Set(plan.drawers.filter(d => !d.open).map(d => d.box.depth))].sort((a, b) => b - a)
                       .map(l => `${plan.drawers.filter(d => !d.open && d.box.depth === l).length * plan.unitCount} × ${fmt(l)}`).join(' + ') || '—'
                     : '—'}
                   accent
-                />
+                />}
               </dl>
             )}
             <span className="wb-view-controls">
@@ -1722,6 +1863,8 @@ export default function DrawerBuilder() {
                       : `3D view of a ${fmt(plan.overallWidth)} wide, ${fmt(plan.totalHeight)} tall drawer unit with ${plan.drawers.length} drawers${plan.bookcase ? ' and a bookcase on top' : ''}`}
                   />
                 </Suspense>
+              ) : plan.desk?.table ? (
+                <TableViews plan={plan} config={config} fmt={fmt} />
               ) : (
                 <div className="builder-drawings">
                   <DrawerElevation plan={plan} config={config} fmt={fmt} />
@@ -1774,14 +1917,15 @@ export default function DrawerBuilder() {
             <p className="drawer-pick-hint">Click a cabinet in the view, or one of the buttons over it, to edit just that cabinet.</p>
           )}
 
+          {tableOnly && (
+            <InspectorSection id="drawer-step-size" title="Top &amp; supports" open={!closedSteps.includes('drawer-step-size')} onToggle={() => toggleStep('drawer-step-size')}>
+              {unitsFieldset}
+              {deskFieldset}
+            </InspectorSection>
+          )}
+          {!tableOnly && (
           <InspectorSection id="drawer-step-size" title="Size &amp; layout" open={!closedSteps.includes('drawer-step-size')} onToggle={() => toggleStep('drawer-step-size')}>
-          <fieldset className="shelf-group" data-tour="fs-units">
-            <legend>Units</legend>
-            <SegmentedControl label="Units" value={units} options={UNIT_OPTIONS} onChange={next => setForm(prev => convertForm(prev, next))} />
-            <p className="shelf-group-note">
-              Switching converts every size. Any box also takes the other unit: type <kbd>18mm</kbd> or <kbd>3/4"</kbd>.
-            </p>
-          </fieldset>
+          {unitsFieldset}
 
           <fieldset className="shelf-group" data-tour="fs-size" data-part="case">
             <legend>Size</legend>
@@ -2075,7 +2219,9 @@ export default function DrawerBuilder() {
             </label>
           </fieldset>
           </InspectorSection>
+          )}
 
+          {!tableOnly && (
           <InspectorSection id="drawer-step-look" title="Fronts &amp; finish" open={!closedSteps.includes('drawer-step-look')} onToggle={() => toggleStep('drawer-step-look')}>
           <fieldset className="shelf-group" data-tour="fs-finger-pull">
             <legend>Fronts &amp; pulls</legend>
@@ -2225,7 +2371,9 @@ export default function DrawerBuilder() {
             )}
           </fieldset>
           </InspectorSection>
+          )}
 
+          {!tableOnly && (
           <InspectorSection id="drawer-step-base" title="Base" open={!closedSteps.includes('drawer-step-base')} onToggle={() => toggleStep('drawer-step-base')}>
           <fieldset className="shelf-group" data-tour="fs-base-mounting" data-part="base">
             <legend>Base &amp; mounting</legend>
@@ -2298,7 +2446,9 @@ export default function DrawerBuilder() {
             )}
           </fieldset>
           </InspectorSection>
+          )}
 
+          {!tableOnly && (
           <InspectorSection id="drawer-step-builtins" title="Built-ins" open={!closedSteps.includes('drawer-step-builtins')} onToggle={() => toggleStep('drawer-step-builtins')}>
           <DrawerRunFields
             value={form.run}
@@ -2353,55 +2503,7 @@ export default function DrawerBuilder() {
             )}
           </fieldset>
 
-          <fieldset className="shelf-group" data-tour="fs-desk" data-part="desk">
-            <legend>Desk</legend>
-            <Toggle
-              disabledReason={form.desk ? undefined : blockers.desk}
-              label="Put the units under a desk top"
-              checked={form.desk}
-              hint="Like a desk on two ALEX units: a plywood top on one unit at each end, or one unit at one end. The units are sized to fit under it."
-              onChange={desk => update({ desk })}
-            />
-            {form.desk && (
-              <>
-                <SegmentedControl label="Units" value={form.deskLayout} options={DESK_LAYOUT_OPTIONS} onChange={deskLayout => update({ deskLayout })} />
-                {form.deskLayout !== 'both' && (
-                  <div className="shelf-height-mode">
-                    <SegmentedControl label={`${form.deskLayout === 'left' ? 'Right' : 'Left'} end`} value={form.deskOpenEnd ?? 'legs'} options={DESK_OPEN_END_OPTIONS} onChange={deskOpenEnd => update({ deskOpenEnd })} />
-                    <small>{(form.deskOpenEnd ?? 'legs') === 'legs'
-                      ? 'Two bought desk legs hold up the other end, like the IKEA desks — screwed up into the top on mounting plates.'
-                      : form.deskOpenEnd === 'ledger'
-                        ? 'The other end butts into a cabinet, like a peninsula off a hutch: a ledger screwed to that cabinet carries the top. Match the desk height to the cabinet’s countertop.'
-                        : 'A plywood end panel holds up the other end, with a rail under the back of the top so the desk can’t rack.'}</small>
-                  </div>
-                )}
-                <div className="shelf-field-grid">
-                  <LengthField unit={units} label="Desk width" value={form.deskWidth} error={fieldErrors.deskWidth}
-                    hint={plan?.desk ? `${fmt(Math.max(plan.desk.knee, 0))} to sit in ${form.deskLayout === 'both' ? 'between the units' : `beside the unit, inside the ${form.deskOpenEnd === 'panel' ? 'end panel' : form.deskOpenEnd === 'ledger' ? 'ledger' : 'legs'}`}` : undefined} onChange={deskWidth => update({ deskWidth })} />
-                  <LengthField unit={units} label="Desk height" value={lockOn ? form.lockedHeight ?? '' : form.deskHeight} error={lockOn ? undefined : fieldErrors.deskHeight} disabled={lockOn}
-                    hint={lockOn ? 'Held by the height lock (under Size).' : plan?.desk ? `Units ${fmt(plan.desk.height - plan.desk.topThickness)} tall` : 'Floor to the top; 29–30″ is typical.'} onChange={deskHeight => update({ deskHeight })} />
-                  <LengthField unit={units} label="Desk depth" value={form.deskDepth} error={fieldErrors.deskDepth} onChange={deskDepth => update({ deskDepth })} />
-                </div>
-                {plan?.desk && plan.desk.knee < 24 && (
-                  <p className="shelf-group-note">
-                    You sit {form.deskLayout === 'both' ? 'between the units' : 'beside the unit'}, so that space needs {fmt(24)} or so (at least {fmt(20)}).{' '}
-                    <Button variant="ghost" onClick={() => update({ deskWidth: lengthToField(plan.desk!.width - plan.desk!.knee + 24, units) })}>
-                      Widen the desk to {fmt(plan.desk.width - plan.desk.knee + 24)}
-                    </Button>
-                  </p>
-                )}
-                <SegmentedControl label="Top" value={String(form.deskTopLayers) as '1' | '2'} options={TOP_LAYER_OPTIONS} onChange={v => update({ deskTopLayers: v === '1' ? 1 : 2 })} />
-                <div className="form-field">
-                  <span className="form-field-label" id="desk-grommets">Cord grommets</span>
-                  <Stepper labelledBy="desk-grommets" value={form.deskGrommets ?? 0} min={0} max={4} onChange={deskGrommets => update({ deskGrommets })} noun="grommet" />
-                  <small>{fmt(2)} holes along the back over the knee space, for monitor and charger cords.</small>
-                </div>
-                {form.heightMode === 'fronts' && (
-                  <small>With “Each front”, the fronts must add up to the space under the top — use “Make equal” to fit them.</small>
-                )}
-              </>
-            )}
-          </fieldset>
+          {deskFieldset}
 
           <fieldset className="shelf-group" data-tour="fs-power">
             <legend>Power and cords</legend>
@@ -2436,7 +2538,9 @@ export default function DrawerBuilder() {
             )}
           </fieldset>
           </InspectorSection>
+          )}
 
+          {!tableOnly && (
           <InspectorSection id="drawer-step-inside" title="Inside" open={!closedSteps.includes('drawer-step-inside')} onToggle={() => toggleStep('drawer-step-inside')}>
           <fieldset className="shelf-group" data-tour="fs-inside-the-drawers">
             <legend>Inside the drawers</legend>
@@ -2588,6 +2692,7 @@ export default function DrawerBuilder() {
             )}
           </fieldset>
           </InspectorSection>
+          )}
 
           <InspectorSection id="drawer-step-materials" title="Materials" open={!closedSteps.includes('drawer-step-materials')} onToggle={() => toggleStep('drawer-step-materials')}>
           <fieldset className="shelf-group" data-tour="fs-material">

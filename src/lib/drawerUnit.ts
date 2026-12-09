@@ -34,6 +34,7 @@ import type { GridfinityBin } from './gridfinity.ts';
 import { buildRun, readRun, runToFields, RUN_GROMMET, RUN_REPLACED, type RunConfig, type RunFields, type RunPlan } from './drawerRun.ts';
 import { bookcaseSideCut, bookcaseSolids, bookcaseToFields, buildBookcase, readBookcase, type BookcaseConfig, type BookcaseFields, type BookcasePlan } from './drawerBookcase.ts';
 import type { ToolPocket } from './drawerInserts.ts';
+import { buildTable, DEFAULT_TABLE_INSET, DEFAULT_TABLE_INSET_FRONT, tableSolids, type TableCorner, type TablePlan, type TableSupport } from './drawerTable.ts';
 
 /**
  * What the case stands on. Plinth: a separate toe-kick box, set back at the front.
@@ -564,7 +565,8 @@ export function columnsOf(c: Pick<DrawerConfig, 'columns' | 'drawers' | 'frontHe
   return c.columns && c.columns.length > 1 ? c.columns : [{ drawers: c.drawers, frontHeights: c.frontHeights }];
 }
 
-export type DeskLayout = 'left' | 'right' | 'both';
+/** Where the drawer units go under a desk top — or none: just the top on side panels or legs. */
+export type DeskLayout = 'left' | 'right' | 'both' | 'none';
 
 export interface DeskConfig {
   enabled: boolean;
@@ -581,6 +583,14 @@ export interface DeskConfig {
   openEnd?: DeskOpenEnd;
   /** Cord grommets through the top, spread along the back over the knee space. */
   grommets?: number;
+  /** With no units ("none"): what holds the top up. */
+  support?: TableSupport;
+  /** With no units: how far the supports are set in from the ends of the top… */
+  insetEnds?: number;
+  /** …and from its front and back edges. */
+  insetFront?: number;
+  /** With no units: an L-shaped top, its return at one end. */
+  corner?: TableCorner;
 }
 
 /** A cord grommet hole: 2″, for a desk grommet. */
@@ -614,6 +624,8 @@ export interface DeskLayoutPlan {
   openEnd: { kind: DeskOpenEnd; side: 'left' | 'right'; height: number } | null;
   /** Grommet centres in the top, model x and z. */
   grommets: { x: number; z: number }[];
+  /** No units: just the top, on side panels or legs (and its return, round a corner). */
+  table: TablePlan | null;
 }
 
 /**
@@ -1686,8 +1698,27 @@ export function buildDrawerPlan(config: DrawerConfig): DrawerPlan {
   let unitCount = 1;
   if (config.desk?.enabled) {
     const dk = config.desk;
-    unitCount = dk.layout === 'both' ? 2 : 1;
+    unitCount = dk.layout === 'none' ? 0 : dk.layout === 'both' ? 2 : 1;
     const topThickness = dk.topLayers * T;
+    if (dk.layout === 'none') {
+      // Just the top: none of the cabinet's parts, checks or drawers apply.
+      const built = buildTable(dk, T, f);
+      parts.length = 0;
+      errors.length = 0;
+      warnings.length = 0;
+      parts.push(...built.parts);
+      errors.push(...built.errors);
+      warnings.push(...built.warnings);
+      const count = Math.max(0, Math.min(4, Math.floor(dk.grommets ?? 0)));
+      const kx0 = built.table.supports[0].at;
+      const kx1 = built.table.supports[1].at;
+      const [g0, g1] = [Math.min(kx0, kx1), Math.max(kx0, kx1)];
+      desk = {
+        table: built.table,
+        grommets: Array.from({ length: count }, (_, i) => ({ x: g0 + (g1 - g0) * (i + 1) / (count + 1), z: dk.depth - 2 - CORD_GROMMET / 2 })),
+        unitXs: [], width: dk.width, depth: dk.depth, height: dk.height, topThickness, knee: built.table.knee, openEnd: null,
+      };
+    } else {
     // One unit: legs (or an end panel) hold up the other end and take a little of the width.
     const openKind: DeskOpenEnd | null = unitCount === 1 ? dk.openEnd ?? 'legs' : null;
     const endWidth = openKind === 'legs' ? DESK_LEG_INSET + DESK_LEG_SIZE : openKind === 'panel' || openKind === 'ledger' ? T : 0;
@@ -1698,7 +1729,7 @@ export function buildDrawerPlan(config: DrawerConfig): DrawerPlan {
     const count = Math.max(0, Math.min(4, Math.floor(dk.grommets ?? 0)));
     const grommets = Array.from({ length: count }, (_, i) => ({ x: kneeX0 + knee * (i + 1) / (count + 1), z: caseDepth - 2 - CORD_GROMMET / 2 }));
     desk = {
-      grommets,
+      grommets, table: null,
       unitXs, width: dk.width, depth: dk.depth, height: dk.height, topThickness, knee,
       openEnd: openKind ? { kind: openKind, side: dk.layout === 'left' ? 'right' : 'left', height: dk.height - topThickness } : null,
     };
@@ -1728,6 +1759,7 @@ export function buildDrawerPlan(config: DrawerConfig): DrawerPlan {
         note: 'Holds up the open end; screwed up into the top', material: 'plywood' });
       parts.push({ name: 'Desk back rail', qty: 1, length: dk.width - W - T, width: DESK_RAIL_HEIGHT, thickness: T,
         note: 'Under the top at the back, between the unit and the end panel — it stops the desk racking', material: 'plywood' });
+    }
     }
   }
 
@@ -1927,6 +1959,21 @@ export function buildDrawerPlan(config: DrawerConfig): DrawerPlan {
       // A plywood countertop's front and the ends that overhang (each layer's edge shows).
       + (countertop?.material === 'plywood' ? (countertop.x1 - countertop.x0 + (countertop.x0 < 0 ? 1 : 0) * (countertop.z1 - countertop.z0) + (countertop.x1 > W ? 1 : 0) * (countertop.z1 - countertop.z0)) * countertop.layers : 0)
     : 0;
+
+  const table = desk?.table ?? null;
+  if (table) {
+    const ext = table.extent;
+    return {
+      frontInset: 0, mount: 'floor', lift: 0, cleatGap: 0, columns: [], partitionXs: [],
+      overallWidth: ext.x1 - ext.x0, overallHeight: desk!.height, overallDepth: ext.z1 - ext.z0,
+      caseDepth: desk!.depth, caseHeight: table.height, baseHeight: 0, sideBottom: 0, base: null, bookcase: null,
+      totalHeight: desk!.height, run: null, interiorWidth: 0, interiorDepth: 0, backJoint, slideLength: 0,
+      drawers: [], parts, warnings, errors, supports: 0, partDrawers: {}, partOutlines: {}, inserts: [], unitCount: 0,
+      desk, blind: null, outlet: null, loads: [],
+      banding: banding > 0 ? { thickness: banding, totalLength: table.tops.reduce((a, t) => a + ((t.x1 - t.x0) + 2 * (t.z1 - t.z0)) * (config.desk?.topLayers ?? 1), 0) } : null,
+      pocket: null, boxJoint, boxPocket: null, countertop: null, topStretchers: null, scribe: 0, slide: spec,
+    };
+  }
 
   return {
     frontInset,
@@ -2424,6 +2471,13 @@ export function doorNotchCenter(leaf: DoorLeaf, notch: NotchSpec | null): number
  * single unit's names in the build guide.
  */
 export function deskSolids(plan: DrawerPlan, config: DrawerConfig, prefix = false): Solid[] {
+  if (plan.desk?.table) {
+    const dk = plan.desk;
+    return [
+      ...tableSolids(dk.table!, config.thickness),
+      ...dk.grommets.map((g, i) => grommetSolid(`Desk grommet ${i + 1}`, g.x, g.z, dk.height, [0, Math.max(dk.width, dk.height) / 8, 0])),
+    ];
+  }
   const unit = drawerSolids(plan, config);
   if (!plan.desk) return unit;
   const dk = plan.desk;
@@ -3098,12 +3152,31 @@ function readDesk(raw: unknown): DeskConfig | undefined {
   if (v.enabled !== true || width === null || height === null || depth === null) return undefined;
   return {
     enabled: true,
-    layout: v.layout === 'left' || v.layout === 'right' ? v.layout : 'both',
+    layout: v.layout === 'left' || v.layout === 'right' || v.layout === 'none' ? v.layout : 'both',
     width, height, depth,
     topLayers: v.topLayers === 1 ? 1 : 2,
     openEnd: v.openEnd === 'panel' || v.openEnd === 'ledger' ? v.openEnd : 'legs',
     ...(typeof v.grommets === 'number' && v.grommets >= 1 && v.grommets <= 4 ? { grommets: Math.floor(v.grommets) } : {}),
+    ...(v.layout === 'none' ? readTableExtras(v, n) : {}),
   };
+}
+
+/** The no-cabinet top's supports, insets and corner, from saved data. */
+function readTableExtras(v: Record<string, unknown>, n: (x: unknown, min: number, max: number) => number | null): Partial<DeskConfig> {
+  const out: Partial<DeskConfig> = {
+    support: v.support === 'panels' || v.support === 't-frame' ? v.support : 'c-frame',
+  };
+  const ie = n(v.insetEnds, 0, 48);
+  const iF = n(v.insetFront, 0, 24);
+  if (ie !== null) out.insetEnds = ie;
+  if (iF !== null) out.insetFront = iF;
+  const c = v.corner as Record<string, unknown> | undefined;
+  if (c && typeof c === 'object') {
+    const length = n(c.length, 1, 240);
+    const depth = n(c.depth, 1, 60);
+    if (length !== null && depth !== null) out.corner = { side: c.side === 'left' ? 'left' : 'right', length, depth };
+  }
+  return out;
 }
 
 /** About the size of the IKEA ALEX scoop: roughly 165 × 28 mm. */
@@ -3200,6 +3273,16 @@ export interface DrawerDesignFields {
   deskDepth: string;
   deskTopLayers: 1 | 2;
   deskOpenEnd: DeskOpenEnd;
+  /** With no units: what holds the top up, how far in from the ends and the front and back. */
+  deskSupport: TableSupport;
+  deskInsetEnds: string;
+  deskInsetFront: string;
+  /** With no units: an L-shaped top, its return at one end. */
+  deskCorner: boolean;
+  deskCornerSide: 'left' | 'right';
+  /** From the back wall to the return's far end, and the return's depth. */
+  deskReturnLength: string;
+  deskReturnDepth: string;
   /** Per drawer: '' for the unit's slide length, or a length in inches. */
   drawerSlides: string[];
   /** Per position, for doors: hinge side, what's behind it, and how many shelves or trays. */
@@ -3350,6 +3433,13 @@ export function drawerDesignToFields(saved: SavedDrawerDesign): DrawerDesignFiel
     deskDepth: L(c.desk?.depth ?? 24),
     deskTopLayers: c.desk?.topLayers ?? 2,
     deskOpenEnd: c.desk?.openEnd ?? 'legs',
+    deskSupport: c.desk?.support ?? 'c-frame',
+    deskInsetEnds: L(c.desk?.insetEnds ?? DEFAULT_TABLE_INSET),
+    deskInsetFront: L(c.desk?.insetFront ?? DEFAULT_TABLE_INSET_FRONT),
+    deskCorner: !!c.desk?.corner,
+    deskCornerSide: c.desk?.corner?.side ?? 'right',
+    deskReturnLength: L(c.desk?.corner?.length ?? 60),
+    deskReturnDepth: L(c.desk?.corner?.depth ?? 24),
     drawerSlides: Array.from({ length: c.drawers }, (_, i) => (c.slideLengths?.[i] != null ? String(c.slideLengths[i]) : '')),
     load: c.load ?? 'medium',
     finishFront: c.finish?.front ?? DEFAULT_FINISH.front,

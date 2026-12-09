@@ -39,9 +39,11 @@ import { boxDetail, boxJointDetail, bottomGrooveWidth } from './drawerBoxDetail.
 import { bookcaseName, withValance } from './drawerBookcase.ts';
 import { buildGuideSteps, guideWithMetric } from './buildGuide.ts';
 import type { Solid } from './shelving.ts';
+import { tableSolids } from './drawerTable.ts';
 
 export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: LengthUnit): BuildGuide {
   const f = (inches: number) => formatLength(inches, units);
+  if (plan.desk?.table) return tableGuideSteps(plan, config, units);
   const unitSolids = drawerSolids(plan, config);
   // The desk step shows every unit under the top, named apart from the single unit the other steps build.
   const desk = plan.desk ? deskSolids(plan, config, true) : [];
@@ -1196,4 +1198,81 @@ function slideCounts(plan: DrawerPlan, f: (inches: number) => string): string {
     return `${n} pair${n === 1 ? '' : 's'} of ${f(l)}`;
   });
   return `${parts.join(' and ')} slides`;
+}
+
+/** A top with no cabinets: laminate the top, stand the supports, tie them together, put the top on. */
+function tableGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: LengthUnit): BuildGuide {
+  const f = (inches: number) => formatLength(inches, units);
+  const dk = plan.desk!;
+  const t = dk.table!;
+  const solids = tableSolids(t, config.thickness);
+  const sized = (parts: ShelfPart[]): GuidePart[] => parts.map(p => ({ name: p.name, qty: p.qty, size: `${f(p.length)} × ${f(p.width)} × ${f(p.thickness)}` }));
+  const isTop = (n: string) => /top$/.test(n);
+  const isBar = (n: string) => /(rail|crossbar)$/.test(n);
+  const topNames = solids.filter(s => isTop(s.name)).map(s => s.name);
+  const barNames = solids.filter(s => isBar(s.name)).map(s => s.name);
+  const legNames = solids.filter(s => !isTop(s.name) && !isBar(s.name) && !s.name.startsWith('Desk grommet')).map(s => s.name);
+  const panels = t.support === 'panels';
+  const frameWord = t.support === 't-frame' ? 'T-frame' : 'C-frame';
+  const layers = config.desk?.topLayers ?? 1;
+  const steps: GuideStep[] = [
+    {
+      id: 'table-top',
+      title: t.corner ? 'Make the top and its return' : 'Make the top',
+      summary: `${t.tops.map(x => `${f(Math.max(x.x1 - x.x0, x.z1 - x.z0))} × ${f(Math.min(x.x1 - x.x0, x.z1 - x.z0))}`).join(' and ')}, ${f(t.topThickness)} thick.`,
+      instructions: [
+        `Cut the top${t.corner ? ' pieces' : ''} to size${layers === 2 ? ', two layers of each' : ''}.`,
+        ...(layers === 2 ? ['Glue the two layers face to face and screw them together every 8″ from underneath; let it set flat.'] : []),
+        'Band the front edge and any end that shows.',
+        ...(dk.grommets.length ? [`Bore the ${dk.grommets.length} cord grommet hole${dk.grommets.length === 1 ? '' : 's'}, ${f(2)} from the back edge.`] : []),
+      ],
+      parts: sized(plan.parts.filter(p => isTop(p.name))),
+      tips: [], cautions: [],
+      scene: { view: 'above', visible: [], highlight: topNames },
+    },
+    {
+      id: 'table-supports',
+      title: panels ? 'Cut the side panels' : `Unpack the ${frameWord} legs`,
+      summary: panels
+        ? `${t.supports.length} panels, ${f(t.height)} tall, under the top.`
+        : `${t.supports.length} steel ${frameWord} legs, ${f(t.height)} to the underside of the top.`,
+      instructions: panels
+        ? ['Cut the panels and band their front edges.', `Each panel stands ${f(t.insetFront)} in from the front and back edges of the top.`]
+        : [`Check the legs are ${f(t.height)} tall (or adjust their feet to it) and ${f(Math.min(...t.supports.map(x => x.to - x.from)))} front to back, or close.`,
+          t.support === 't-frame' ? 'The post goes in the middle of each leg, the foot and arm running front to back.' : 'The post goes at the back, toward the wall, so the front is clear for your feet.'],
+      parts: sized(plan.parts.filter(p => /panel$/.test(p.name))),
+      tips: [], cautions: [],
+      scene: { view: 'front', visible: [], highlight: legNames },
+    },
+    {
+      id: 'table-tie',
+      title: panels ? 'Join the panels with the back rail' : 'Fit the crossbars',
+      summary: panels ? 'A rail under the back of the top stops it racking side to side.' : 'The crossbars between the legs stop them racking.',
+      instructions: [
+        panels
+          ? `Screw the rail${t.rails.length > 1 ? 's' : ''} between the panels, flush with their tops and back edges, with pocket screws or through cleats.`
+          : `Bolt the crossbar${t.rails.length > 1 ? 's' : ''} between the legs, just under the arms.`,
+        `Stand them so the outside faces are ${f(t.insetEnds)} in from the ends of the top${t.corner ? ', and the corner supports at the edges of the corner square' : ''}.`,
+      ],
+      parts: sized(plan.parts.filter(p => /rail$/.test(p.name))),
+      tips: [], cautions: [],
+      scene: { view: 'front', visible: legNames, highlight: barNames },
+    },
+    {
+      id: 'table-on',
+      title: 'Put the top on',
+      summary: `Set ${f(t.insetEnds)} in from the ends and ${f(t.insetFront)} from the front and back.`,
+      instructions: [
+        `Lay the top upside down and mark where each support lands: ${f(t.insetEnds)} in from the ends, ${f(t.insetFront)} from the front and back.`,
+        panels ? 'Screw up into the top through cleats or pocket holes on the inside faces of the panels — screws short enough not to come through.' : 'Screw the legs’ arms up into the top through their holes — screws short enough not to come through.',
+        ...(t.corner ? ['Butt the return against the main top’s front edge and join them underneath with a plywood cleat across the seam, glued and screwed.'] : []),
+        'Turn it over, stand it in place and check it’s level; adjust the feet or shim.',
+      ],
+      parts: [],
+      tips: [`${f(t.knee)} to sit in under the top${t.returnKnee !== null ? `, ${f(t.returnKnee)} under the return` : ''}.`],
+      cautions: t.insetEnds > 10 ? ['A long overhang past the supports can tip if leaned on hard at the end.'] : [],
+      scene: { view: 'front', visible: [...legNames, ...barNames], highlight: topNames },
+    },
+  ];
+  return { steps: guideWithMetric(steps), solids };
 }
