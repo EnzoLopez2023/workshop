@@ -104,7 +104,7 @@ export default function DrawerSelectionInspector({ focus, value: r, plan, units,
   const size = secPlan && depth !== null && height !== null
     ? secPlan.kind === 'desk'
       ? `${fmt(secPlan.width)} of knee space`
-      : `${fmt(secPlan.width + (blindDepth ?? 0))} W × ${fmt(depth)} D × ${fmt(height)} H${blindDepth ? ` (${fmt(secPlan.width)} opening + ${fmt(blindDepth)} blind)` : ''}`
+      : `Case ${fmt(secPlan.width + (blindDepth ?? 0))} W × ${fmt(depth)} D × ${fmt(height)} H${blindDepth ? ` (${fmt(secPlan.width)} opening + ${fmt(blindDepth)} blind)` : ''}`
     : kind === 'corner' && run?.corner
       ? `Return ${fmt(run.corner.end - run.corner.start)} long, starting ${fmt(run.corner.start)} from the back wall`
       : '';
@@ -115,6 +115,7 @@ export default function DrawerSelectionInspector({ focus, value: r, plan, units,
         <div>
           <h3>{chip.label}</h3>
           {size && <p>{size}</p>}
+          {kind !== 'corner' && <p className="drawer-selection-tip">Click its width in the view to type a new one.</p>}
         </div>
         <Button variant="ghost" onClick={() => onFocus(null)} title="Back to the whole unit">
           <X size={15} aria-hidden="true" /> Whole unit

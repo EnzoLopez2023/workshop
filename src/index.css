@@ -10196,6 +10196,11 @@ tbody td {
   font-variant-numeric: tabular-nums;
 }
 
+.drawer-selection-head p.drawer-selection-tip {
+  font-size: 0.75rem;
+  font-style: italic;
+}
+
 .drawer-selection-actions {
   display: flex;
   flex-wrap: wrap;
@@ -11070,6 +11075,18 @@ button.shelf-viewer-dim.is-editable {
 button.shelf-viewer-dim.is-editable:hover {
   border-color: var(--color-annotation);
   background: var(--color-surface);
+}
+
+/* A picked cabinet's own sizes, in the selection's colour. */
+.shelf-viewer-dim.is-part {
+  border-color: color-mix(in srgb, var(--color-action) 60%, transparent);
+  color: var(--color-action);
+}
+
+button.shelf-viewer-dim.is-editable small::after {
+  content: '✎';
+  margin-left: 3px;
+  opacity: 0.6;
 }
 
 .shelf-viewer-dim.is-editing {

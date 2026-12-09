@@ -39,8 +39,23 @@ interface Props {
    * With this, the overall dimension labels are editable: click one, type a new length, press Enter.
    * `parseLength` reads what's typed (inches), returning null when it can't.
    */
-  onEditDimension?: (axis: 'width' | 'height' | 'depth', inches: number) => void;
+  onEditDimension?: (axis: 'width' | 'height' | 'depth', inches: number, shown: number) => void;
   parseLength?: (text: string) => number | null;
+  /**
+   * Measure only these parts (by name) instead of the whole model: the dimension lines and
+   * labels go around them, and `onEditDimension` then sets their size. `dimsKey` stands in for
+   * the function, so the box is redrawn only when it changes.
+   */
+  dimsOf?: (name: string) => boolean;
+  dimsKey?: string;
+  /** What's being measured, for the labels' tooltips ("Cabinet 2"); default "overall". */
+  dimsTitle?: string;
+  /** The dimensions to show (default all three). */
+  dimAxes?: ('width' | 'height' | 'depth')[];
+  /** The letter on each label (default W, H, D) — a return cabinet's width runs front to back. */
+  dimLetters?: Partial<Record<'width' | 'height' | 'depth', string>>;
+  /** The dimensions that can be clicked and typed (default all shown). */
+  editableAxes?: ('width' | 'height' | 'depth')[];
 }
 
 
@@ -91,7 +106,9 @@ interface DimLabel { axis: 'width' | 'height' | 'depth'; x: number; y: number; v
 const SLIDE_EASE = 0.22;
 const ZERO = new THREE.Vector3();
 
-export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, depth, wallMounted, label, colors, formatLength, origin, highlight, highlightKey, onPick, onEditDimension, parseLength }: Props) {
+export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, depth, wallMounted, label, colors, formatLength, origin, highlight, highlightKey, onPick, onEditDimension, parseLength, dimsOf, dimsKey, dimsTitle, dimAxes, dimLetters, editableAxes }: Props) {
+  const dimsOfRef = useRef(dimsOf);
+  dimsOfRef.current = dimsOf;
   const pickRef = useRef(onPick);
   pickRef.current = onPick;
   const highlightRef = useRef(highlight);
@@ -416,17 +433,6 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
     setExplodable(stage.explodables.length > 0);
     setOpenCount(openRef.current.size);
     parts.position.set(-(originX + width / 2), 0, originZ + depth / 2);
-    // The overall box, from the parts as built (not opened or exploded), leaving out context
-    // like an existing desk.
-    const bounds = new THREE.Box3();
-    for (const solid of solids) {
-      if (/\(existing\)/.test(solid.name) || solid.kind === 'wall-cleat') continue;
-      const g = solidGeometry(solid);
-      g.computeBoundingBox();
-      if (g.boundingBox) bounds.union(g.boundingBox);
-      g.dispose();
-    }
-    stage.bounds = bounds.isEmpty() ? null : bounds.translate(parts.position.clone());
 
     const span = Math.max(width, height, depth);
     stage.ground.scale.set(span * 4, span * 4, 1);
@@ -449,6 +455,27 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
     applyHighlight(stage);
     stage.render();
   }, [solids, width, height, depth, wallMounted, originX, originZ]);
+
+  // The measured box, from the parts as built (not opened or exploded): the whole model less
+  // context like an existing desk, or just the parts being measured.
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const only = dimsOfRef.current;
+    const bounds = new THREE.Box3();
+    for (const solid of solids) {
+      if (/\(existing\)/.test(solid.name) || solid.kind === 'wall-cleat') continue;
+      if (only && !only(solid.name)) continue;
+      const g = solidGeometry(solid);
+      g.computeBoundingBox();
+      if (g.boundingBox) bounds.union(g.boundingBox);
+      g.dispose();
+    }
+    stage.bounds = bounds.isEmpty() ? null : bounds.translate(stage.parts.position.clone());
+    setEditing(null);
+    stage.render();
+    // dimsKey stands in for dimsOf.
+  }, [solids, dimsKey, width, depth, originX, originZ]);
 
   // The parts whose settings are being edited glow pencil-blue; the rest keep their finish.
   const highlightMaterial = useRef<THREE.MeshStandardMaterial | null>(null);
@@ -591,36 +618,43 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
               {movable > 0 && <small>or click a {moverKinds.drawers && moverKinds.doors ? 'drawer or door' : moverKinds.doors ? 'door' : 'drawer'}</small>}
             </div>
           )}
-          {formatLength && showDims && dimLabels?.map(l => {
-            const letter = l.axis === 'width' ? 'W' : l.axis === 'height' ? 'H' : 'D';
-            const editable = !!onEditDimension && !!parseLength && !measuring;
+          {formatLength && showDims && dimLabels?.filter(l => !dimAxes || dimAxes.includes(l.axis)).map(l => {
+            const letter = dimLetters?.[l.axis] ?? (l.axis === 'width' ? 'W' : l.axis === 'height' ? 'H' : 'D');
+            const word = letter === 'W' ? 'width' : letter === 'D' ? 'depth' : letter === 'H' ? 'height' : l.axis;
+            const what = dimsTitle ? `${dimsTitle}’s ${word}` : `overall ${word}`;
+            const editable = !!onEditDimension && !!parseLength && !measuring && (!editableAxes || editableAxes.includes(l.axis));
+            const part = dimsTitle ? ' is-part' : '';
             if (editing === l.axis) {
+              let done = false;
               const commit = () => {
+                if (done) return;
+                done = true;
                 const value = parseLength?.(draft) ?? null;
-                if (value !== null && value > 0) onEditDimension?.(l.axis, value);
+                if (value !== null && value > 0 && Math.abs(value - l.value) > 1e-6) onEditDimension?.(l.axis, value, l.value);
                 setEditing(null);
               };
               return (
-                <span key={l.axis} className={`shelf-viewer-dim is-${l.axis} is-editing`} style={{ left: l.x, top: l.y }}>
+                <span key={l.axis} className={`shelf-viewer-dim is-${l.axis} is-editing${part}`} style={{ left: l.x, top: l.y }}>
                   <small>{letter}</small>
                   <input
                     autoFocus
                     value={draft}
-                    aria-label={`New overall ${l.axis}`}
+                    aria-label={`New ${what}`}
+                    onFocus={e => e.currentTarget.select()}
                     onChange={e => setDraft(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(null); }}
+                    onKeyDown={e => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') { done = true; setEditing(null); } }}
                     onBlur={commit}
                   />
                 </span>
               );
             }
             return editable ? (
-              <button key={l.axis} type="button" className={`shelf-viewer-dim is-${l.axis} is-editable`} style={{ left: l.x, top: l.y }}
-                title={`Click to set the overall ${l.axis}`} onClick={() => { setDraft(formatLength(l.value)); setEditing(l.axis); }}>
+              <button key={l.axis} type="button" className={`shelf-viewer-dim is-${l.axis} is-editable${part}`} style={{ left: l.x, top: l.y }}
+                title={`Click to set the ${what}`} aria-label={`${what} ${formatLength(l.value)} — click to change`} onClick={() => { setDraft(formatLength(l.value)); setEditing(l.axis); }}>
                 <small>{letter}</small> {formatLength(l.value)}
               </button>
             ) : (
-              <span key={l.axis} className={`shelf-viewer-dim is-${l.axis}`} style={{ left: l.x, top: l.y }}>
+              <span key={l.axis} className={`shelf-viewer-dim is-${l.axis}${part}`} style={{ left: l.x, top: l.y }}>
                 <small>{letter}</small> {formatLength(l.value)}
               </span>
             );

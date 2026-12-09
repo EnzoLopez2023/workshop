@@ -82,6 +82,7 @@ import { BOOKCASE_LENGTH_KEYS, bookcaseFromFields, bookcaseSideCut, bookcaseToFi
 import { runFromFields, runToFields } from '../lib/drawerRun';
 import DrawerRunFields from '../components/DrawerRunFields';
 import DrawerSelectionInspector, { runChips } from '../components/DrawerSelectionInspector';
+import { resizeDesign } from '../lib/builtinResize';
 import { SideView, TopView } from '../components/DrawerViews';
 import { cabinetBox } from '../lib/builtinRoom';
 import { scrollToSetting } from '../components/scrollToSetting';
@@ -874,21 +875,65 @@ export default function DrawerBuilder() {
   const chips = useMemo(() => runChips(form.run, plan, fmt), [form.run, plan, fmt]);
   const shownFocus = focus && chips.some(c => c.key === focus) ? focus : null;
 
-  // Click a dimension in the 3D view to change it. Only for a single cabinet: a run, desk, corner or
-  // bookcase is built from many measurements, so its overall size isn't one setting.
-  const single = !!plan && !plan.run && !plan.desk && !plan.blind && !plan.bookcase;
-  const editDimension = (axis: 'width' | 'height' | 'depth', inches: number) => {
+  // Click a dimension in the 3D view to type a new one. The whole unit's labels set its overall
+  // size; with a cabinet or desk gap of a run picked, the labels measure just it and its width
+  // can be set (depth and height are the run's, so they're set on the whole unit).
+  const single = !!plan && !plan.run && !plan.desk && !plan.blind;
+  const focusSection = shownFocus && /^(run|ret):\d+$/.test(shownFocus) ? shownFocus : null;
+  const focusOnReturn = !!focusSection?.startsWith('ret');
+  const focusField = focusSection && form.run
+    ? (focusOnReturn ? form.run.corner?.sections : form.run.sections)?.[Number(focusSection.split(':')[1])] ?? null
+    : null;
+  const dimsOf = focusSection && plan ? (name: string) => focusOfSolid(name, plan) === focusSection : undefined;
+  /** The world axis a picked section's own width runs along: a return cabinet's runs front to back. */
+  const focusWidthAxis = focusOnReturn ? 'depth' : 'width';
+  const resizeWhole = (axis: 'width' | 'depth', inches: number) => {
+    if (!config) return;
+    const out = resizeDesign(toSavedDrawerDesign(config, units, form.heightMode), axis, inches);
+    const saved = 'error' in out ? null : readSavedDrawerDesign(out.design);
+    if (!saved) {
+      setLoadNotice({ tone: 'error', text: `Couldn’t make it ${fmt(inches)} ${axis === 'width' ? 'wide' : 'deep'}${'error' in out ? `: ${out.error}` : ''}.` });
+      return;
+    }
+    setCopyStatus('');
+    setForm(prev => normalizeDrawers({ ...prev, ...drawerDesignToFields(saved) }));
+  };
+  const editDimension = (axis: 'width' | 'height' | 'depth', inches: number, shown: number) => {
     if (!plan) return;
-    const field = (key: 'width' | 'height' | 'depth', shown: number) => {
-      const current = parseLength(form[key], units);
-      if (current === null) return;
-      update({ [key]: lengthToField(Math.max(current + (inches - shown), 0.25), units), ...(key === 'height' ? { heightMode: 'overall' as const } : {}) } as Partial<FormState>);
+    const delta = inches - shown;
+    const grow = (text: string | undefined, fallback: string, min = 0.25) => {
+      const current = parseLength(text?.trim() ? text : fallback, units);
+      return current === null ? null : lengthToField(Math.max(current + delta, min), units);
     };
-    if (axis === 'width') field('width', extent.width);
-    else if (axis === 'depth') field('depth', extent.depth);
-    // Under a height lock, the height label moves the lock itself.
-    else if (lockOn) update({ lockedHeight: lengthToField(Math.max(inches, 6), units) });
-    else field('height', plan.totalHeight + plan.lift);
+    // The picked cabinet or desk gap: its own width.
+    if (focusSection && focusField && form.run) {
+      if (axis !== focusWidthAxis) return;
+      const i = Number(focusSection.split(':')[1]);
+      const next = focusField.kind === 'desk'
+        ? { width: grow(focusField.width, '0', 1) }
+        : { cabinetWidth: grow(focusField.cabinetWidth, form.width, 6) };
+      if (Object.values(next)[0] === null) return;
+      const patch = (list: typeof form.run.sections) => list.map((x, k) => (k === i ? { ...x, ...next } as typeof x : x));
+      update({ run: focusOnReturn && form.run.corner
+        ? { ...form.run, corner: { ...form.run.corner, sections: patch(form.run.corner.sections) } }
+        : { ...form.run, sections: patch(form.run.sections) } });
+      return;
+    }
+    if (axis === 'height') {
+      // Under a height lock, the height label moves the lock itself.
+      const key = lockOn ? 'lockedHeight' : plan.desk ? 'deskHeight' : 'height';
+      const value = grow(form[key], '0', 6);
+      if (value !== null) update({ [key]: value, ...(key === 'height' ? { heightMode: 'overall' as const } : {}) } as Partial<FormState>);
+      return;
+    }
+    // A single cabinet's width and depth are its own fields; anything built from many
+    // measurements (a run, a desk, a blind corner) is resized as a whole.
+    if (single) {
+      const value = grow(form[axis], '0');
+      if (value !== null) update({ [axis]: value } as Partial<FormState>);
+      return;
+    }
+    resizeWhole(axis, inches);
   };
 
   // Build packet: cut list, cutting order, hardware, jigs and prints ahead of the illustrated guide, in one printable page.
@@ -1643,8 +1688,14 @@ export default function DrawerBuilder() {
                 <Suspense fallback={<div className="shelf-viewer"><p className="shelf-viewer-status">Loading 3D view…</p></div>}>
                   <ShelfViewer3D
                     mode={shade}
-                    onEditDimension={single ? editDimension : undefined}
+                    onEditDimension={editDimension}
                     parseLength={text => parseLength(text, units)}
+                    dimsOf={dimsOf}
+                    dimsKey={focusSection ?? ''}
+                    dimsTitle={focusSection ? chips.find(c => c.key === focusSection)?.label : undefined}
+                    dimAxes={focusField?.kind === 'desk' ? [focusWidthAxis] : undefined}
+                    dimLetters={focusOnReturn ? { width: 'D', depth: 'W' } : undefined}
+                    editableAxes={focusSection ? [focusWidthAxis] : undefined}
                     highlight={highlightFn}
                     highlightKey={`${activePart ?? ''}|${selectedPart ?? ''}`}
                     onPick={name => {
