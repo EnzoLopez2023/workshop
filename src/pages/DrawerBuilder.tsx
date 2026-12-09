@@ -81,6 +81,7 @@ import { DRAWER_TEMPLATES, drawerThumbnailDataUrl, type DrawerTemplate } from '.
 import { BOOKCASE_LENGTH_KEYS, bookcaseFromFields, bookcaseSideCut, bookcaseToFields, valanceSpan, type BookcasePlan } from '../lib/drawerBookcase';
 import { runFromFields, runToFields } from '../lib/drawerRun';
 import DrawerRunFields from '../components/DrawerRunFields';
+import DrawerSelectionInspector, { runChips } from '../components/DrawerSelectionInspector';
 import { SideView, TopView } from '../components/DrawerViews';
 import { cabinetBox } from '../lib/builtinRoom';
 import { scrollToSetting } from '../components/scrollToSetting';
@@ -445,7 +446,7 @@ function convertForm(form: FormState, units: LengthUnit): FormState {
   if (form.run) {
     next.run = {
       ...form.run, wallWidth: convert(form.run.wallWidth), sections: form.run.sections.map(x => ({ ...x, width: convert(x.width), ...(x.cabinetWidth?.trim() ? { cabinetWidth: convert(x.cabinetWidth) } : {}) })),
-      ...(form.run.corner ? { corner: { ...form.run.corner, wallLength: convert(form.run.corner.wallLength), sections: form.run.corner.sections.map(x => ({ ...x, width: convert(x.width) })) } } : {}),
+      ...(form.run.corner ? { corner: { ...form.run.corner, wallLength: convert(form.run.corner.wallLength), ...(form.run.corner.blindDepth ? { blindDepth: convert(form.run.corner.blindDepth) } : {}), sections: form.run.corner.sections.map(x => ({ ...x, width: convert(x.width) })) } } : {}),
     };
   }
   if (form.bookcase) {
@@ -798,6 +799,16 @@ export default function DrawerBuilder() {
   const [hoverPart, setHoverPart] = useState<string | null>(null);
   const [focusPart, setFocusPart] = useState<string | null>(null);
   const [pickedPart, setPickedPart] = useState<string | null>(null);
+  /**
+   * The one cabinet, desk gap or corner of a wall run being edited on its own ("run:N",
+   * "ret:N" or "corner"); null shows every setting for the whole unit.
+   */
+  const [focus, setFocusState] = useState<string | null>(null);
+  const setFocus = (key: string | null) => {
+    setFocusState(key);
+    setPickedPart(key);
+    if (key) configRef.current?.scrollTo({ top: 0 });
+  };
   const activePart = hoverPart ?? focusPart ?? pickedPart;
   // The settings for the part last clicked in 3D stay marked until another is picked.
   useEffect(() => {
@@ -810,13 +821,15 @@ export default function DrawerBuilder() {
   // The template shelf folds away once you're working on a design; the choice is remembered.
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [tab, setTab] = useState<WorkbenchTab>('model');
-  const [closedSteps, setClosedSteps] = useState<string[]>([]);
+  // Inside and Materials are shop details most designs never touch: folded until opened.
+  const [closedSteps, setClosedSteps] = useState<string[]>(['drawer-step-inside', 'drawer-step-materials']);
   const [shade, setShade] = useState<ViewMode>('shaded');
   /** A cut-list part picked in the tree, the cut list or the 3D view. */
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   // Picking a drawer in the tree lights it up in 3D and jumps to its settings, like clicking it in the view.
   const selectDrawer = (index: number) => {
     setSelectedPart(null);
+    setFocusState(null);
     setPickedPart(prev => (prev === `pos:${index}` ? null : `pos:${index}`));
     setClosedSteps(prev => prev.filter(x => x !== 'drawer-step-size'));
     window.setTimeout(() => {
@@ -826,6 +839,7 @@ export default function DrawerBuilder() {
   };
   const toggleStep = (id: string) => setClosedSteps(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
   const gotoStep = (id: string) => {
+    setFocusState(null);
     setClosedSteps(prev => prev.filter(x => x !== id));
     window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   };
@@ -856,6 +870,9 @@ export default function DrawerBuilder() {
     ? (activePart ? partMatcher(activePart, plan, config) : selectedPart ? (name: string) => solidLooselyIsPart(selectedPart, name) : undefined)
     : undefined;
   const [isolate, setIsolate] = useState(false);
+  // Everything in a wall run that can be picked on its own, for the chips over the view.
+  const chips = useMemo(() => runChips(form.run, plan, fmt), [form.run, plan, fmt]);
+  const shownFocus = focus && chips.some(c => c.key === focus) ? focus : null;
 
   // Click a dimension in the 3D view to change it. Only for a single cabinet: a run, desk, corner or
   // bookcase is built from many measurements, so its overall size isn't one setting.
@@ -1605,6 +1622,20 @@ export default function DrawerBuilder() {
               <SegmentedControl label="Preview mode" value={view} options={VIEW_OPTIONS} onChange={setView} />
             </span>
           </header>
+          {chips.length > 0 && (
+            <div className="drawer-chips" role="toolbar" aria-label="Pick a part of the run to edit">
+              <button type="button" className={`drawer-chip${shownFocus ? '' : ' is-active'}`} aria-pressed={!shownFocus} onClick={() => setFocus(null)}>
+                Whole unit
+              </button>
+              {chips.map(c => (
+                <button key={c.key} type="button" className={`drawer-chip${shownFocus === c.key ? ' is-active' : ''}`} aria-pressed={shownFocus === c.key}
+                  onClick={() => setFocus(shownFocus === c.key ? null : c.key)}
+                  onPointerEnter={() => setHoverPart(c.key)} onPointerLeave={() => setHoverPart(null)}>
+                  {c.label}{c.detail && <small>{c.detail}</small>}
+                </button>
+              ))}
+            </div>
+          )}
           {plan && config ? (
             <>
               <IssuesPanel errors={plan.errors} warnings={plan.warnings} fieldErrors={fieldErrors} />
@@ -1618,6 +1649,10 @@ export default function DrawerBuilder() {
                     highlightKey={`${activePart ?? ''}|${selectedPart ?? ''}`}
                     onPick={name => {
                       setSelectedPart(plan.parts.find(p => solidLooselyIsPart(p.name, name))?.name ?? null);
+                      // A cabinet, desk gap or the corner of a wall run opens on its own.
+                      const own = focusOfSolid(name, plan);
+                      if (own && chips.some(c => c.key === own)) { setFocus(own); return; }
+                      setFocusState(null);
                       const key = partOfSolid(name, plan, config);
                       setPickedPart(key);
                       const el = configRef.current?.querySelector<HTMLElement>(`[data-part="${key}"]`);
@@ -1661,6 +1696,32 @@ export default function DrawerBuilder() {
           onFocus={e => setFocusPart((e.target as HTMLElement).closest<HTMLElement>('[data-part]')?.dataset.part ?? null)}
           onBlur={() => setFocusPart(null)}>
           <h2 id="drawer-config-title" className="sr-only">Properties</h2>
+          {shownFocus && form.run && (
+            <DrawerSelectionInspector
+              focus={shownFocus}
+              value={form.run}
+              plan={plan}
+              units={units}
+              fmt={fmt}
+              errors={Object.fromEntries(Object.entries(fieldErrors).filter(([k]) => k.startsWith('run.')).map(([k, v]) => [k.slice(4), v]))}
+              cabinetWidth={form.width}
+              designPositions={form.insertKinds.slice(0, form.drawers).map(k => (k === 'door' ? 'door' : k === 'cubby' ? 'open' : 'drawer'))}
+              onChange={patch => update({ run: { ...form.run, ...patch } })}
+              onFocus={setFocus}
+              onEditDesign={() => {
+                setFocus(null);
+                setClosedSteps(prev => prev.filter(x => x !== 'drawer-step-size'));
+                window.setTimeout(() => {
+                  const el = configRef.current?.querySelector<HTMLElement>('[data-tour="fs-drawers"]');
+                  if (el) scrollToSetting(el);
+                }, 0);
+              }}
+            />
+          )}
+          <div className="wb-inspector-all" hidden={!!shownFocus}>
+          {chips.length > 0 && (
+            <p className="drawer-pick-hint">Click a cabinet in the view, or one of the buttons over it, to edit just that cabinet.</p>
+          )}
 
           <InspectorSection id="drawer-step-size" title="Size &amp; layout" open={!closedSteps.includes('drawer-step-size')} onToggle={() => toggleStep('drawer-step-size')}>
           <fieldset className="shelf-group" data-tour="fs-units">
@@ -2533,6 +2594,7 @@ export default function DrawerBuilder() {
             />
           </fieldset>
           </InspectorSection>
+          </div>
         </section>
 
           <footer className="wb-status">
@@ -2774,6 +2836,28 @@ function DrawerElevation({ plan, config, fmt }: { plan: DrawerPlan; config: Draw
 
 const RUN_PREFIX = /^(Return cabinet|Cabinet|Return desk|Desk) (\d+) · (.*)$/;
 const UPPERS = /^(Bookcase|Corner (side )?upper|Corner shelf|Run (top cap|crown)|Return (top cap|crown)|Pegboard|Backsplash outlet)|(lip|light rail)$/;
+
+/**
+ * The part of a wall run a 3D part belongs to, for editing it on its own: its cabinet or desk
+ * gap ("run:N", "ret:N"), or the corner. Null for anything shared (countertop, uppers, base).
+ */
+function focusOfSolid(name: string, plan: DrawerPlan): string | null {
+  const run = plan.run;
+  if (!run) return null;
+  const m = RUN_PREFIX.exec(name);
+  if (m) {
+    const [, kind, num, tail] = m;
+    const ret = kind.startsWith('Return');
+    const list = ret ? run.corner?.sections ?? [] : run.sections;
+    const isDesk = kind.endsWith('desk') || kind === 'Desk';
+    const i = list.findIndex(x => x.kind === (isDesk ? 'desk' : 'cabinet') && x.number === Number(num));
+    // A shared upper over the cabinet belongs to the bookcase, not this cabinet.
+    if (i < 0 || (/^Bookcase /.test(tail) && !list[i]?.upper)) return null;
+    return `${ret ? 'ret' : 'run'}:${i}`;
+  }
+  if (/^(Corner (ledger|filler)|Return filler)/.test(name)) return 'corner';
+  return null;
+}
 
 /** The settings key for a part, by its 3D name. */
 function partOfSolid(name: string, plan: DrawerPlan, config: DrawerConfig): string {

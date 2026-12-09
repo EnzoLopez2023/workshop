@@ -1051,7 +1051,7 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
         summary: `A return along the ${cn.side} wall: ${rcab} cabinet${rcab === 1 ? '' : 's'}${cn.sections.some(x => x.kind === 'desk') ? ' and knee space' : ''}, ${f(cn.end - cn.start)}${cn.cornerFiller ? ` past a ${f(cn.cornerFiller.width)} corner filler` : ', with knee space running into the corner'}.`,
         instructions: [
           cn.style === 'blind'
-            ? `Cabinet ${run.sections[cn.blindSection!].number} is the blind corner cabinet: its top, bottom, back and toe kick run on ${f(cn.bay.x1 - cn.bay.x0)} into the corner to an end side, with a slide panel instead of a side next to the corner and a blind panel across the front. Set it in the corner first, tight to both walls.`
+            ? `Cabinet ${run.sections[cn.blindSection!].number} is the blind corner cabinet: its top, bottom, back and toe kick run on ${f(cn.blind?.depth ?? cn.bay.x1 - cn.bay.x0)} into the corner to an end side, with a slide panel instead of a side next to the corner and a blind panel across the front. Set it in the corner first, tight to both walls.`
             : `Screw a ledger into the studs of each wall in the corner square, tops on the ${f(plan.overallHeight)} line — they carry the countertop where there’s no cabinet.`,
           `Measure along the ${cn.side} wall from the back wall and mark the return: ${rplace}.`,
           'Set the return cabinets like the others, level with the main run, backs screwed to the studs.',

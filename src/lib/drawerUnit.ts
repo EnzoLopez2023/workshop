@@ -2506,8 +2506,9 @@ export function runSectionConfig(config: DrawerConfig, run: RunPlan, index: numb
   if (!cab && !blind) return null;
   let c: DrawerConfig = { ...config, run: undefined, bookcase: undefined, desk: undefined };
   if (cab?.width !== undefined) c.width = cab.width;
-  // A blind corner is one full-height door: a drawer's slide panel would block reaching into the corner.
-  const layout = blind ? 'door' : cab?.layout;
+  // A blind corner is one full-height door unless chosen otherwise: a drawer's slide panel
+  // closes off the top of the blind space, so the door is the default.
+  const layout = blind ? cn.blind?.front ?? 'door' : cab?.layout;
   if (layout) {
     const shelves = { hinge: 'auto' as const, inside: 'shelves' as const, count: blind ? 2 : 1 };
     const fronts = dims.caseHeight - frontAllowance(config);
@@ -2526,7 +2527,7 @@ export function runSectionConfig(config: DrawerConfig, run: RunPlan, index: numb
     }
     else { c.drawers = 2; c.openSlots = [true, true]; }
   }
-  if (blind) c.blind = { side: cn.side, width: cn.bay.x1 - cn.bay.x0 };
+  if (blind) c.blind = { side: cn.side, width: cn.blind?.depth ?? cn.bay.x1 - cn.bay.x0 };
   return c;
 }
 

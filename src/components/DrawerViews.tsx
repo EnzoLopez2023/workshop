@@ -188,8 +188,9 @@ export function TopView({ plan, config, fmt }: ViewProps) {
     const cn = run.corner;
     if (cn?.style === 'blind') {
       // The blind corner cabinet carries on through the corner bay.
-      shapes.push(rect(cn.bay.x0, 0, cn.bay.x1, cd));
-      shapes.push(rect(cn.side === 'right' ? cn.bay.x1 - T : cn.bay.x0, 0, cn.side === 'right' ? cn.bay.x1 : cn.bay.x0 + T, cd, 'shelf-ply is-shelf'));
+      const b = cn.blind ?? { x0: cn.bay.x0, x1: cn.bay.x1 };
+      shapes.push(rect(b.x0, 0, b.x1, cd));
+      shapes.push(rect(cn.side === 'right' ? b.x1 - T : b.x0, 0, cn.side === 'right' ? b.x1 : b.x0 + T, cd, 'shelf-ply is-shelf'));
     }
     if (cn) {
       // The return, seen from above: its x runs forward from the back wall (down the drawing).

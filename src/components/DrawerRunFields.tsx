@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, Plus, X } from 'lucide-react';
 import { Button, SegmentedControl } from './ui';
 import { scrollToSetting } from './scrollToSetting';
 import { LengthField, Toggle } from './builderControls';
-import { CORNER_FILLER, DEFAULT_CORNER, RUN_CABINET_LAYOUTS, runNeedsWallWidth, type RunCabinetLayout, type RunFields, type RunPosition } from '../lib/drawerRun';
+import { BLIND_FRONTS, CORNER_FILLER, DEFAULT_CORNER, RUN_CABINET_LAYOUTS, runNeedsWallWidth, type RunCabinetLayout, type RunFields, type RunPosition } from '../lib/drawerRun';
 import type { DrawerPlan } from '../lib/drawerUnit';
 import type { LengthUnit } from '../lib/shelving';
 
@@ -24,7 +24,22 @@ const CORNER_SIDE_OPTIONS = [
   { value: 'right', label: 'Right end' },
 ] as const;
 
-type SectionField = RunFields['sections'][number];
+export type SectionField = RunFields['sections'][number];
+export type CornerFields = NonNullable<RunFields['corner']>;
+
+/** The corner as the form has it, or the default one (off) when an older form has none. */
+export function cornerOf(r: RunFields): CornerFields {
+  return r.corner ?? {
+    enabled: false, side: DEFAULT_CORNER.side, wallLength: String(DEFAULT_CORNER.wallLength),
+    sections: DEFAULT_CORNER.sections.map(x => ({ kind: x.kind, width: '30', mirror: false })), end: DEFAULT_CORNER.end,
+  };
+}
+
+/** Which main-run section is the blind corner cabinet, or -1. */
+export function blindIndexOf(r: RunFields): number {
+  const corner = cornerOf(r);
+  return corner.enabled && (corner.style ?? 'open') === 'blind' ? (corner.side === 'right' ? r.sections.length - 1 : 0) : -1;
+}
 
 interface Props {
   value: RunFields;
@@ -55,15 +70,12 @@ export default function DrawerRunFields({ value: r, units, errors, plan, fmt, ca
     onChange({ sections: next });
   };
   const add = (kind: 'cabinet' | 'desk') => onChange({ sections: [...r.sections, { kind, width: kind === 'desk' ? '48' : '', mirror: false }] });
-  const corner = r.corner ?? {
-    enabled: false, side: DEFAULT_CORNER.side, wallLength: String(DEFAULT_CORNER.wallLength),
-    sections: DEFAULT_CORNER.sections.map(x => ({ kind: x.kind, width: '30', mirror: false })), end: DEFAULT_CORNER.end,
-  };
+  const corner = cornerOf(r);
   const setCorner = (patch: Partial<typeof corner>) => onChange({ corner: { ...corner, ...patch } });
   const cornerPlan = run?.corner ?? null;
   const cornerSide = corner.enabled ? corner.side : null;
   // The main run's section that becomes the blind corner cabinet.
-  const blindIndex = corner.enabled && (corner.style ?? 'open') === 'blind' ? (corner.side === 'right' ? r.sections.length - 1 : 0) : -1;
+  const blindIndex = blindIndexOf(r);
   // Jump links to each part of the run, so the cabinets, the return and the uppers are a click apart.
   const jumps: { id: string; label: string }[] = [];
   {
@@ -119,7 +131,12 @@ export default function DrawerRunFields({ value: r, units, errors, plan, fmt, ca
                 <li key={i} className="drawer-run-section" id={`run-section-${i}`} data-part={`run:${i}`}>
                   <span className="form-field-label">{label}{i === blindIndex ? ' · blind corner' : ''}</span>
                   {s.kind === 'cabinet'
-                    ? <CabinetControls s={s} label={label} units={units} cabinetWidth={cabinetWidth} designPositions={designPositions} widthError={errors[`sections.${i}.width`]} blind={i === blindIndex} onChange={patch => setSection(i, patch)} />
+                    ? (
+                      <>
+                        {i === blindIndex && <BlindControls corner={corner} units={units} fmt={fmt} plan={plan} error={errors['corner.blindDepth']} onChange={setCorner} />}
+                        <CabinetControls s={s} label={label} units={units} cabinetWidth={cabinetWidth} designPositions={designPositions} widthError={errors[`sections.${i}.width`]} blind={i === blindIndex} onChange={patch => setSection(i, patch)} />
+                      </>
+                    )
                     : <LengthField unit={units} label="Knee space" value={s.width} error={errors[`sections.${i}`]} onChange={width => setSection(i, { width })} />}
                   {openJointsAvailable && i < r.sections.length - 1 && (
                     <Toggle label="Open to the next section above the counter" checked={(r.openJoints ?? []).includes(i)}
@@ -187,6 +204,38 @@ export default function DrawerRunFields({ value: r, units, errors, plan, fmt, ca
         </>
       )}
     </fieldset>
+  );
+}
+
+/**
+ * The blind corner cabinet's own settings: what goes on its front, and how far its blind
+ * side runs into the corner square.
+ */
+export function BlindControls({ corner, units, fmt, plan, error, onChange }: {
+  corner: CornerFields;
+  units: LengthUnit;
+  fmt: (inches: number) => string;
+  plan: DrawerPlan | null;
+  error?: string;
+  onChange: (patch: Partial<CornerFields>) => void;
+}) {
+  const cn = plan?.run?.corner ?? null;
+  const bay = cn ? cn.bay.x1 - cn.bay.x0 : null;
+  const front = corner.blindFront ?? 'door';
+  return (
+    <>
+      <SegmentedControl label="Front" value={front} options={BLIND_FRONTS} onChange={blindFront => onChange({ blindFront })} />
+      <small className="drawer-run-blind-note">
+        {front === 'door' ? 'One full-height door: you reach straight into the corner.'
+          : front === 'open' ? 'No door: open shelves running on into the corner.'
+            : 'A drawer over the door. Its slide panel closes off the top of the blind space, so the corner is reached under it.'}
+      </small>
+      <LengthField unit={units} label="Blind depth" value={corner.blindDepth ?? ''} placeholder={bay !== null ? fmt(bay).replace(/["″]$/, '') : ''} error={error}
+        hint={bay !== null
+          ? `How far the case runs into the corner, past the door. Blank: all the way, ${fmt(bay)} (the run’s depth plus its fronts).`
+          : 'How far the case runs into the corner, past the door. Blank: all the way.'}
+        onChange={blindDepth => onChange({ blindDepth })} />
+    </>
   );
 }
 
@@ -258,7 +307,7 @@ const describePositions = (list: RunPosition[]) => {
   ].filter(Boolean).join(' + ');
 };
 
-function CabinetControls({ s, label, units, cabinetWidth, widthError, blind = false, designPositions, onChange }: {
+export function CabinetControls({ s, label, units, cabinetWidth, widthError, blind = false, designPositions, onChange, onEditDesign }: {
   s: SectionField;
   label: string;
   units: LengthUnit;
@@ -267,17 +316,19 @@ function CabinetControls({ s, label, units, cabinetWidth, widthError, blind = fa
   blind?: boolean;
   designPositions: RunPosition[];
   onChange: (patch: Partial<SectionField>) => void;
+  /** Show the design's own drawers and doors (default: scroll to them). */
+  onEditDesign?: () => void;
 }) {
   const positions = s.cabinetPositions?.length ? s.cabinetPositions : designPositions;
   const setPosition = (i: number, value: RunPosition) => onChange({ cabinetPositions: positions.map((p, k) => (k === i ? value : p)) });
-  const editDesign = () => {
+  const editDesign = onEditDesign ?? (() => {
     const el = document.querySelector<HTMLElement>('[data-tour="fs-drawers"]');
     if (el) scrollToSetting(el);
-  };
+  });
   return (
     <>
       {blind
-        ? <small className="drawer-run-blind-note">One full-height door into the corner — a drawer would block reaching the blind space.</small>
+        ? null
         : (
           <span className="drawer-run-cabinet">
             <label className="drawer-run-fronts">

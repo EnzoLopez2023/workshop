@@ -79,7 +79,21 @@ export interface RunCorner {
   end: 'wall' | 'open';
   /** The corner square: an open bay under the countertop, or the blind side of the cabinet next to it. */
   style?: 'open' | 'blind';
+  /** The blind corner cabinet's front: one full-height door (default), open shelves, or a drawer over a door. */
+  blindFront?: BlindFront;
+  /**
+   * How far the blind cabinet runs on into the corner square, from its opening toward the
+   * side wall. Unset: all the way (the square is the main run's case depth plus its fronts).
+   */
+  blindDepth?: number;
 }
+
+export type BlindFront = 'door' | 'open' | 'drawer-door';
+export const BLIND_FRONTS: { value: BlindFront; label: string }[] = [
+  { value: 'door', label: 'Door' },
+  { value: 'open', label: 'No door' },
+  { value: 'drawer-door', label: 'Drawer over a door' },
+];
 
 export const DEFAULT_CORNER: RunCorner = { side: 'right', wallLength: 60, sections: [{ kind: 'cabinet' }], end: 'open', style: 'open' };
 /** Filler where the return meets the main run, so pulls on both legs clear. */
@@ -144,8 +158,10 @@ export interface RunCornerPlan {
   cornerUpper: BookcasePlan | null;
   returnUpper: { plan: BookcasePlan; x0: number; x1: number } | null;
   style: 'open' | 'blind';
-  /** With a blind corner: the main-run section (index) built as the blind cabinet, its blind side filling the bay. */
+  /** With a blind corner: the main-run section (index) built as the blind cabinet, its blind side running into the bay. */
   blindSection: number | null;
+  /** With a blind corner: its front, and the span of the bay (x) its blind side fills — the rest, at the wall, stays empty. */
+  blind: { front: BlindFront; depth: number; x0: number; x1: number } | null;
   /** The corner square in the main run (its x span), open under the countertop. */
   bay: { x0: number; x1: number };
   /** Where the return's first section starts, and where it ends. */
@@ -447,10 +463,21 @@ function buildReturn(corner: RunCorner, ctx: RunContext & {
   // corner fills it with the blind side of the main run's cabinet next to it instead.
   const style = corner.style ?? 'open';
   let blindSection: number | null = null;
+  let blind: RunCornerPlan['blind'] = null;
   if (style === 'blind') {
     const i = corner.side === 'right' ? ctx.mainSections.length - 1 : 0;
     if (ctx.mainSections[i]?.kind !== 'cabinet') errors.push(`A blind corner is the cabinet next to the corner running on into it — make the ${corner.side === 'right' ? 'last' : 'first'} section of the main run a cabinet.`);
     else blindSection = i;
+    const depth = Math.min(corner.blindDepth ?? ctx.bayWidth, ctx.bayWidth);
+    if ((corner.blindDepth ?? 0) > ctx.bayWidth + 1e-6) {
+      warnings.push(`The blind side can reach at most ${f(ctx.bayWidth)} into the corner (the main run’s depth plus its fronts) — it’s built at that.`);
+    } else if (depth < ctx.bayWidth - 1e-6) {
+      warnings.push(`The blind side stops ${f(ctx.bayWidth - depth)} short of the side wall — close that strip at the front with a filler scribed to the wall.`);
+    }
+    const bx0 = corner.side === 'right' ? ctx.mainWidth - ctx.bayWidth : 0;
+    blind = corner.side === 'right'
+      ? { front: corner.blindFront ?? 'door', depth, x0: bx0, x1: bx0 + depth }
+      : { front: corner.blindFront ?? 'door', depth, x0: ctx.bayWidth - depth, x1: ctx.bayWidth };
   } else {
     parts.push({ name: 'Corner ledger', qty: 2, length: ctx.bayWidth, width: 3, thickness: T, note: 'Screwed into the studs of each wall at countertop height, under the corner', material: 'plywood' });
   }
@@ -523,6 +550,7 @@ function buildReturn(corner: RunCorner, ctx: RunContext & {
       returnUpper,
       style,
       blindSection,
+      blind,
       bay: corner.side === 'right' ? { x0: ctx.mainWidth - ctx.bayWidth, x1: ctx.mainWidth } : { x0: 0, x1: ctx.bayWidth },
       start, end, sections: plans, filler,
       cornerFiller: kneeCorner ? null : { x: mainFront, width: CORNER_FILLER },
@@ -591,6 +619,8 @@ function readCorner(raw: unknown): RunCorner | undefined {
     sections: sections.length ? sections : DEFAULT_CORNER.sections,
     end: v.end === 'wall' ? 'wall' : 'open',
     style: v.style === 'blind' ? 'blind' : 'open',
+    ...(v.blindFront === 'open' || v.blindFront === 'drawer-door' ? { blindFront: v.blindFront } : {}),
+    ...(typeof v.blindDepth === 'number' && v.blindDepth >= 1 && v.blindDepth <= 120 ? { blindDepth: v.blindDepth } : {}),
   };
 }
 
@@ -612,6 +642,9 @@ export interface RunFields {
     sections: RunFields['sections'];
     end: 'wall' | 'open';
     style?: 'open' | 'blind';
+    blindFront?: BlindFront;
+    /** Blank: all the way into the corner. */
+    blindDepth?: string;
   };
 }
 
@@ -641,6 +674,8 @@ export function runToFields(run: RunConfig | undefined, L: (inches: number) => s
       })),
       end: (r.corner ?? DEFAULT_CORNER).end,
       style: (r.corner ?? DEFAULT_CORNER).style ?? 'open',
+      blindFront: r.corner?.blindFront ?? 'door',
+      blindDepth: r.corner?.blindDepth !== undefined ? L(r.corner.blindDepth) : '',
     },
   };
 }
@@ -663,6 +698,8 @@ export function runFromFields(fields: RunFields | undefined, num: (raw: string, 
         sections: fields.corner.sections.map((s, i) => sectionFromFields(s, i, num, 'run.corner.sections')),
         end: fields.corner.end,
         style: fields.corner.style ?? 'open',
+        ...(fields.corner.style === 'blind' && fields.corner.blindFront && fields.corner.blindFront !== 'door' ? { blindFront: fields.corner.blindFront } : {}),
+        ...(fields.corner.style === 'blind' && fields.corner.blindDepth?.trim() ? { blindDepth: num(fields.corner.blindDepth, 'run.corner.blindDepth') } : {}),
       },
     } : {}),
   };

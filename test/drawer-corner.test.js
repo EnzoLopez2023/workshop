@@ -475,3 +475,45 @@ test('a joint between uppers can be opened above the counter, leaving the others
   assert.equal(p.parts.find(x => x.name === 'Bookcase side').qty, 4);
   assert.ok(drawerPartFaces(p, config).some(f => f.part === 'Bookcase side, short'));
 });
+
+test('a blind corner cabinet can have no door or a drawer over its door, and a shorter blind side', () => {
+  const blind = (patch = {}) => buildDrawerPlan({ ...base, run: cornerRun({ style: 'blind', ...patch }) });
+  const plain = blind();
+  assert.deepEqual(plain.errors, []);
+  assert.equal(plain.run.corner.blind.front, 'door');
+  const bay = plain.run.corner.bay.x1 - plain.run.corner.bay.x0;
+  close(plain.run.corner.blind.depth, bay, 'all the way into the corner by default');
+
+  const open = blind({ blindFront: 'open' });
+  assert.deepEqual(open.errors, []);
+  assert.ok(!runSolids(open, { ...base, run: cornerRun({ style: 'blind', blindFront: 'open' }) }).some(s => /^Cabinet 2 · .*door/i.test(s.name)), 'no door on the blind cabinet');
+  assert.ok(runSolids(plain, { ...base, run: cornerRun({ style: 'blind' }) }).some(s => /^Cabinet 2 · .*[Dd]oor/.test(s.name)), 'the default has its door');
+
+  const drawer = blind({ blindFront: 'drawer-door' });
+  assert.deepEqual(drawer.errors, []);
+
+  const shallow = blind({ blindDepth: 18 });
+  assert.deepEqual(shallow.errors, []);
+  close(shallow.run.corner.blind.depth, 18, 'blind depth');
+  close(shallow.run.corner.blind.x1 - shallow.run.corner.blind.x0, 18, 'blind span');
+  assert.match(shallow.warnings.join(' '), /short of the side wall/);
+  const reach = (plan, run) => Math.max(...runSolids(plan, { ...base, run }).filter(s => s.name.startsWith('Cabinet 2 · ') && s.shape === 'box').map(s => s.max[0]));
+  close(reach(plain, cornerRun({ style: 'blind' })) - reach(shallow, cornerRun({ style: 'blind', blindDepth: 18 })), bay - 18, 'the blind case stops short by the difference');
+
+  const deep = blind({ blindDepth: bay + 10 });
+  assert.match(deep.warnings.join(' '), /at most/);
+});
+
+test('the blind front and depth survive the form', () => {
+  const L = x => String(x);
+  const run = cornerRun({ style: 'blind', blindFront: 'open', blindDepth: 20 });
+  const fields = runToFields(run, L);
+  assert.equal(fields.corner.blindFront, 'open');
+  assert.equal(fields.corner.blindDepth, '20');
+  const back = runFromFields(fields, v => Number(v));
+  assert.equal(back.corner.blindFront, 'open');
+  assert.equal(back.corner.blindDepth, 20);
+  const saved = readSavedDrawerDesign(toSavedDrawerDesign({ ...base, run }, 'in'));
+  assert.equal(saved.config.run.corner.blindFront, 'open');
+  assert.equal(saved.config.run.corner.blindDepth, 20);
+});
