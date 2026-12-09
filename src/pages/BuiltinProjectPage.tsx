@@ -9,17 +9,18 @@ import { useWorkbenchTop } from '../components/useWorkbenchTop';
 import RoomPlan, { CABINET_DRAG_TYPE, type PlanCabinet } from '../components/RoomPlan';
 import {
   addBuiltinCabinet, deleteBuiltinCabinet, getBuiltinProject, listLibraryDrawerDesigns, saveBuiltinLayout,
-  updateBuiltinCabinet, updateBuiltinProject,
+  updateBuiltinCabinet, updateBuiltinProject, updateLibraryDrawerDesign,
 } from '../services/api';
 import { isDemoMode } from '../demo/demoMode';
 import { buildDrawerPlan, deskSolids, drawerSolids, finishColors, workSurfaceHeight, readSavedDrawerDesign, runFootprint, runFootprintRects, runSolids } from '../lib/drawerUnit';
 import { drawerThumbnailDataUrl } from '../lib/drawerTemplates';
-import { formatLength, type LengthUnit, type Solid, type SolidColors } from '../lib/shelving';
+import { formatLength, parseLength, type LengthUnit, type Solid, type SolidColors } from '../lib/shelving';
+import { resizeDesign, type ResizeAxis } from '../lib/builtinResize';
 import {
-  autoPlace, cabinetBox, clampPlacement, layoutIssues, nextRotation, placedRect, placedRects, readRoom, snapPlacement,
-  OPENING_LABELS, WALL_LABELS, type CabinetBox, type Placement, type Room,
+  autoPlace, cabinetBox, clampPlacement, layoutIssues, nextRotation, placedRect, placedRects, readRoom, snapPlacement, wallsTouching,
+  OPENING_LABELS, WALL_LABELS, type CabinetBox, type Placement, type Rect, type Room,
 } from '../lib/builtinRoom';
-import type { BuiltinProject, BuiltinProjectCabinet, LibraryDrawerDesign } from '../types/project';
+import type { BuiltinProject, BuiltinProjectCabinet, LibraryDrawerDesign, StoredDrawerDesign } from '../types/project';
 
 const RoomViewer3D = lazy(() => import('../components/RoomViewer3D'));
 
@@ -97,6 +98,7 @@ export default function BuiltinProjectPage() {
   const [selected, setSelected] = useState<number | null>(null);
   const [layoutSave, setLayoutSave] = useState<SaveState>('idle');
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [resizing, setResizing] = useState(false);
   const saveTimer = useRef<number | undefined>(undefined);
   const pendingLayout = useRef<Map<number, Placement | null> | null>(null);
   const layoutRef = useRef<HTMLDivElement>(null);
@@ -244,6 +246,78 @@ export default function BuiltinProjectPage() {
     setPlacement(cabinetId, clampPlacement(room, model.box, { ...p, rotation: nextRotation(p.rotation, step) }));
   };
 
+  // ── Resizing: the cabinet's saved design is changed to the new overall size ──
+  /**
+   * Makes a placed cabinet `target` inches wide or deep (its own width and depth, as the
+   * list shows them). `anchor` is the side of its plan footprint that stays put: the low
+   * side (left or top) or the high one.
+   */
+  const resizeCabinet = async (cabinetId: number, axis: ResizeAxis, target: number, anchor: 'low' | 'high') => {
+    const cabinet = project.cabinets.find(c => c.id === cabinetId);
+    const model = cabinet && models.get(cabinet.design_id);
+    const p = placements.get(cabinetId);
+    if (!room || !cabinet || !model || !p || resizing) return;
+    const name = labelFor.get(cabinetId) ?? cabinet.design.name;
+    const result = resizeDesign(cabinet.design.design, axis, target);
+    if ('error' in result) {
+      setError(`${name} can’t be ${fmt(target)} ${axis === 'width' ? 'wide' : 'deep'}: ${result.error.replace(/\.$/, '')}.`);
+      return;
+    }
+    setError(null);
+    // The model's width runs across the plan at 0° and 180°, down it at 90° and 270°.
+    const alongX = (axis === 'width') === (p.rotation === 0 || p.rotation === 180);
+    const old = placedRect(p, model.box);
+    const [lo, hi] = alongX ? [old.x0, old.x1] : [old.y0, old.y1];
+    const centre = anchor === 'low' ? lo + target / 2 : hi - target / 2;
+    const placement = clampPlacement(room, result.box, { ...p, ...(alongX ? { x: centre } : { y: centre }) });
+
+    const before = cabinet.design;
+    const withDesign = (design: BuiltinProjectCabinet['design']) =>
+      setProject(prev => (prev ? { ...prev, cabinets: prev.cabinets.map(c => (c.design_id === before.id ? { ...c, design } : c)) } : prev));
+    withDesign({ ...before, design: result.design });
+    setPlacement(cabinetId, placement);
+    if (demo) return;
+    setResizing(true);
+    try {
+      const saved = await updateLibraryDrawerDesign(before.id, { design: result.design as unknown as StoredDrawerDesign });
+      withDesign({ ...before, design: saved.design, updated_at: saved.updated_at });
+    } catch (err) {
+      withDesign(before);
+      setPlacement(cabinetId, p);
+      setError(`The new size wasn’t saved: ${message(err)}`);
+    } finally {
+      setResizing(false);
+    }
+  };
+
+  /** An edge dragged on the plan: the side that moved tells which size changed and which side stays. */
+  const resizeFromPlan = (cabinetId: number, rect: Rect) => {
+    const cabinet = project.cabinets.find(c => c.id === cabinetId);
+    const model = cabinet && models.get(cabinet.design_id);
+    const p = placements.get(cabinetId);
+    if (!model || !p) return;
+    const old = placedRect(p, model.box);
+    const sideways = p.rotation === 90 || p.rotation === 270;
+    const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+    if (!near(rect.x0, old.x0) || !near(rect.x1, old.x1)) {
+      void resizeCabinet(cabinetId, sideways ? 'depth' : 'width', rect.x1 - rect.x0, near(rect.x0, old.x0) ? 'low' : 'high');
+    } else if (!near(rect.y0, old.y0) || !near(rect.y1, old.y1)) {
+      void resizeCabinet(cabinetId, sideways ? 'width' : 'depth', rect.y1 - rect.y0, near(rect.y0, old.y0) ? 'low' : 'high');
+    }
+  };
+
+  /** A size typed in: the side against a wall stays put (the left or top one if both or neither are). */
+  const resizeTyped = (cabinetId: number, axis: ResizeAxis, target: number) => {
+    const cabinet = project.cabinets.find(c => c.id === cabinetId);
+    const model = cabinet && models.get(cabinet.design_id);
+    const p = placements.get(cabinetId);
+    if (!room || !model || !p) return;
+    const walls = wallsTouching(room, placedRect(p, model.box));
+    const alongX = (axis === 'width') === (p.rotation === 0 || p.rotation === 180);
+    const [low, high] = alongX ? ['west', 'east'] as const : ['north', 'south'] as const;
+    void resizeCabinet(cabinetId, axis, target, walls.includes(high) && !walls.includes(low) ? 'high' : 'low');
+  };
+
   // ── Project edits ─────────────────────────────────────────────────────────────
   const rename = async () => {
     const name = renaming?.trim();
@@ -322,8 +396,9 @@ export default function BuiltinProjectPage() {
   const placedCount = cabinets.filter(c => placements.get(c.id) && models.get(c.design_id)).length;
   const selectedCabinet = cabinets.find(c => c.id === selected) ?? null;
   const selectedPlacement = selectedCabinet ? placements.get(selectedCabinet.id) ?? null : null;
-  const selectedRect = selectedCabinet && selectedPlacement && models.get(selectedCabinet.design_id)
-    ? placedRect(selectedPlacement, models.get(selectedCabinet.design_id)!.box) : null;
+  const selectedModel = selectedCabinet ? models.get(selectedCabinet.design_id) ?? null : null;
+  const selectedRect = selectedModel && selectedPlacement ? placedRect(selectedPlacement, selectedModel.box) : null;
+  const selectedCopies = selectedCabinet ? cabinets.filter(c => c.design_id === selectedCabinet.design_id).length : 0;
 
   return (
     <PageFrame maxWidth={1280} className={`builtin-project-page${step === 'room' || step === 'layout' ? ' is-workbench' : ''}`}>
@@ -510,6 +585,18 @@ export default function BuiltinProjectPage() {
                 <div className="builtin-selection" aria-label={`${labelFor.get(selectedCabinet.id)} selected`}>
                   <strong>{labelFor.get(selectedCabinet.id)}</strong>
                   {selectedRect && <small>{fmt(selectedRect.x0)} from left · {fmt(selectedRect.y0)} from top</small>}
+                  {selectedModel && (
+                    <span
+                      className="builtin-size-fields"
+                      aria-busy={resizing}
+                      title={`Changes the saved design${selectedCopies > 1 ? `, so all ${selectedCopies} copies in this project resize` : ''}, and anywhere else it’s used`}
+                    >
+                      <SizeInput label="W" name="width" value={selectedModel.box.maxX - selectedModel.box.minX} units={units} fmt={fmt} disabled={resizing}
+                        onCommit={v => resizeTyped(selectedCabinet.id, 'width', v)} />
+                      <SizeInput label="D" name="depth" value={selectedModel.box.maxZ - selectedModel.box.minZ} units={units} fmt={fmt} disabled={resizing}
+                        onCommit={v => resizeTyped(selectedCabinet.id, 'depth', v)} />
+                    </span>
+                  )}
                   <IconButton label="Turn left" onClick={() => turn(selectedCabinet.id, -1)}><RotateCcw size={16} aria-hidden="true" /></IconButton>
                   <IconButton label="Turn right" onClick={() => turn(selectedCabinet.id, 1)}><RotateCw size={16} aria-hidden="true" /></IconButton>
                   <IconButton label="Take out of the room" onClick={() => { setPlacement(selectedCabinet.id, null); setSelected(null); }}><Undo2 size={16} aria-hidden="true" /></IconButton>
@@ -531,9 +618,10 @@ export default function BuiltinProjectPage() {
               onMove={(cid, p) => setPlacement(cid, p)}
               onRemove={cid => { setPlacement(cid, null); setSelected(null); }}
               onDrop={dropAt}
+              onResize={resizeFromPlan}
               label={`Top view of the room with ${planCabinets.length} cabinet${planCabinets.length === 1 ? '' : 's'} placed. The front of each cabinet is the heavy edge.`}
             />
-            <p className="builtin-hint">The heavy edge is each cabinet’s front. Dashed cabinets hang on the wall. Cabinets snap to the walls and to each other as you drag (hold Alt to place freely). Select one and use the arrow keys to nudge (Shift for 12″), R to turn. Windows, doors and closets slide along their wall the same way.</p>
+            <p className="builtin-hint">The heavy edge is each cabinet’s front. Dashed cabinets hang on the wall. Cabinets snap to the walls and to each other as you drag (hold Alt to place freely). Select one and use the arrow keys to nudge (Shift for 12″), R to turn; drag its edge handles to resize it (they snap to walls and neighbours), or type an exact width and depth above. Resizing changes the saved design, so every copy follows. Windows, doors and closets slide along their wall the same way.</p>
             {issues.length > 0 && (
               <ul className="builder-notes builtin-issues" role="status">{issues.map((i, n) => <li key={n}>{i.message}</li>)}</ul>
             )}
@@ -566,5 +654,35 @@ export default function BuiltinProjectPage() {
         </section>
       ))}
     </PageFrame>
+  );
+}
+
+/** A width or depth typed in either unit; applied on Enter or when the field loses focus. */
+function SizeInput({ label, name, value, units, fmt, disabled, onCommit }: {
+  label: string; name: string; value: number; units: LengthUnit; fmt: (inches: number) => string; disabled: boolean; onCommit: (inches: number) => void;
+}) {
+  const [text, setText] = useState(fmt(value));
+  useEffect(() => setText(fmt(value)), [value, fmt]);
+  const commit = () => {
+    const v = parseLength(text, units);
+    if (v === null || Math.abs(v - value) < 1 / 64) { setText(fmt(value)); return; }
+    onCommit(v);
+  };
+  return (
+    <label className="builtin-size-field">
+      <span aria-hidden="true">{label}</span>
+      <input
+        aria-label={`Overall ${name}`}
+        value={text}
+        disabled={disabled}
+        inputMode="decimal"
+        onChange={e => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={e => {
+          if (e.key === 'Enter') { e.preventDefault(); commit(); }
+          else if (e.key === 'Escape') setText(fmt(value));
+        }}
+      />
+    </label>
   );
 }

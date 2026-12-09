@@ -9218,6 +9218,35 @@ tbody td {
   font-variant-numeric: tabular-nums;
 }
 
+.builtin-size-fields {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+}
+
+.builtin-size-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: var(--color-muted);
+}
+
+.builtin-size-field input {
+  width: 6.5em;
+  padding: 4px 6px;
+  font: inherit;
+  font-weight: 500;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.builtin-size-fields[aria-busy='true'] {
+  opacity: 0.6;
+}
+
 .builtin-issues li {
   color: var(--color-warning);
 }
@@ -9366,6 +9395,44 @@ tbody td {
 .room-plan.is-dragging .room-plan-cabinet,
 .room-plan.is-dragging .room-plan-opening-item {
   cursor: grabbing;
+}
+
+/* Resize handles on the selected cabinet, and the outline of its new size while dragging. */
+.room-plan-handle {
+  fill: var(--color-surface, #fff);
+  stroke: var(--color-action);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.room-plan-handle.is-x { cursor: ew-resize; }
+.room-plan-handle.is-y { cursor: ns-resize; }
+
+.room-plan-handle:hover {
+  fill: var(--color-action);
+}
+
+.room-plan.is-resizing-x,
+.room-plan.is-resizing-x .room-plan-cabinet { cursor: ew-resize; }
+.room-plan.is-resizing-y,
+.room-plan.is-resizing-y .room-plan-cabinet { cursor: ns-resize; }
+
+.room-plan-resize-ghost {
+  fill: color-mix(in srgb, var(--color-action) 12%, transparent);
+  stroke: var(--color-action);
+  stroke-width: 2;
+  stroke-dasharray: 6 3;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.room-plan-resize .shelf-dim line {
+  stroke: var(--color-action);
+}
+
+.room-plan-resize .shelf-dim text {
+  fill: var(--color-action);
+  font-weight: 700;
 }
 
 /* Windows, doors and closets on the plan: selectable, and dragged along their wall. */

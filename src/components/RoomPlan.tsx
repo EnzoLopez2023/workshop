@@ -7,8 +7,12 @@ import { useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent
 import { DimH, DimV } from './builderControls';
 import {
   WALL_THICKNESS, clampPlacement, frontLine, modelToPlan, nextRotation, placedRect, placedRects, snapPlacement, rectsTouch, wallBand, wallLength, wallsTouching,
-  type CabinetBox, type Placement, type Room, type RoomOpening, type Wall,
+  type CabinetBox, type Placement, type Rect, type Room, type RoomOpening, type Wall,
 } from '../lib/builtinRoom';
+import { MIN_RESIZE } from '../lib/builtinResize';
+
+/** A side of a cabinet's plan rectangle, as dragged to resize it. */
+type Edge = 'x0' | 'x1' | 'y0' | 'y1';
 
 export interface PlanCabinet {
   id: number;
@@ -42,6 +46,11 @@ interface Props {
   onSelectOpening?: (id: string | null) => void;
   /** An opening was dragged (or nudged) along its wall to `offset` from its start corner. */
   onMoveOpening?: (id: string, offset: number) => void;
+  /**
+   * The selected cabinet's edge was dragged to resize it: `rect` is its new plan footprint
+   * (the opposite edge stays put).
+   */
+  onResize?: (id: number, rect: Rect) => void;
   /** Dimension each opening's position along its wall. */
   openingDims?: boolean;
   label: string;
@@ -51,11 +60,12 @@ interface Props {
 export const CABINET_DRAG_TYPE = 'application/x-workshop-cabinet';
 
 export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, flagged, editable = false, onSelect, onMove, onRemove, onDrop,
-  selectedOpeningId = null, onSelectOpening, onMoveOpening, openingDims = false, label }: Props) {
+  selectedOpeningId = null, onSelectOpening, onMoveOpening, onResize, openingDims = false, label }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ id: number; dx: number; dy: number; placement: Placement; moved: boolean } | null>(null);
   const [dropHover, setDropHover] = useState(false);
   const [openingDrag, setOpeningDrag] = useState<{ id: string; grab: number; offset: number; moved: boolean } | null>(null);
+  const [resize, setResize] = useState<{ id: number; edge: Edge; rect: Rect; moved: boolean } | null>(null);
 
   const T = WALL_THICKNESS;
   const closetDepth = Math.max(0, ...room.openings.filter(o => o.kind === 'closet').map(o => o.depth ?? 0));
@@ -122,7 +132,44 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
     svgRef.current?.setPointerCapture(e.pointerId);
     setDrag({ id: c.id, dx: at[0] - c.placement.x, dy: at[1] - c.placement.y, placement: c.placement, moved: false });
   };
+  const onResizeDown = (e: PointerEvent<SVGRectElement>, c: PlanCabinet, edge: Edge) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    svgRef.current?.setPointerCapture(e.pointerId);
+    setResize({ id: c.id, edge, rect: placedRect(c.placement, c.box), moved: false });
+  };
+  // The dragged edge snaps to the walls and to other cabinets' edges within about 12px on
+  // screen, otherwise to the nearest 1/4″ (Alt: 1/16″, no snapping). The other edge stays put.
+  const resizeTo = (e: PointerEvent<SVGSVGElement>) => {
+    if (!resize) return;
+    const at = toPlan(e.clientX, e.clientY);
+    const c = cabinets.find(x => x.id === resize.id);
+    if (!at || !c) return;
+    const horizontal = resize.edge === 'x0' || resize.edge === 'x1';
+    const start = placedRect(c.placement, c.box);
+    let v = horizontal ? at[0] : at[1];
+    const limit = horizontal ? room.width : room.depth;
+    if (e.altKey) {
+      v = Math.round(v * 16) / 16;
+    } else {
+      const reach = 12 / (svgRef.current?.getScreenCTM()?.a || 1);
+      const targets = [0, limit, ...others(c.id).flatMap(o => placedRects(o.placement, o.box, o.pieces)).flatMap(r => (horizontal ? [r.x0, r.x1] : [r.y0, r.y1]))];
+      const near = targets.reduce<number | null>((best, t) => (Math.abs(t - v) <= reach && (best === null || Math.abs(t - v) < Math.abs(best - v)) ? t : best), null);
+      v = near ?? Math.round(v * 4) / 4;
+    }
+    v = Math.min(Math.max(v, 0), limit);
+    const rect = { ...start };
+    if (resize.edge === 'x0') rect.x0 = Math.min(v, start.x1 - MIN_RESIZE);
+    if (resize.edge === 'x1') rect.x1 = Math.max(v, start.x0 + MIN_RESIZE);
+    if (resize.edge === 'y0') rect.y0 = Math.min(v, start.y1 - MIN_RESIZE);
+    if (resize.edge === 'y1') rect.y1 = Math.max(v, start.y0 + MIN_RESIZE);
+    const changed = Math.abs(rect[resize.edge] - start[resize.edge]) > 1e-6;
+    setResize({ ...resize, rect, moved: resize.moved || changed });
+  };
+
   const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
+    if (resize) { resizeTo(e); return; }
     if (openingDrag) {
       const at = toPlan(e.clientX, e.clientY);
       const o = room.openings.find(x => x.id === openingDrag.id);
@@ -149,6 +196,13 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
     setDrag({ ...drag, placement: { x: snapped.x, y: snapped.y, rotation: snapped.rotation }, moved: true });
   };
   const endDrag = () => {
+    if (resize) {
+      const c = cabinets.find(x => x.id === resize.id);
+      const start = c && placedRect(c.placement, c.box);
+      if (resize.moved && start && Math.abs(resize.rect[resize.edge] - start[resize.edge]) > 1e-6) onResize?.(resize.id, resize.rect);
+      setResize(null);
+      return;
+    }
     if (openingDrag) {
       if (openingDrag.moved) onMoveOpening?.(openingDrag.id, openingDrag.offset);
       setOpeningDrag(null);
@@ -197,7 +251,7 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
   return (
     <svg
       ref={svgRef}
-      className={`room-plan${editable ? ' is-editable' : ''}${dropHover ? ' is-drop-target' : ''}${drag || openingDrag ? ' is-dragging' : ''}`}
+      className={`room-plan${editable ? ' is-editable' : ''}${dropHover ? ' is-drop-target' : ''}${drag || openingDrag ? ' is-dragging' : ''}${resize ? ` is-resizing is-resizing-${resize.edge[0]}` : ''}`}
       viewBox={viewBox}
       role="group"
       aria-label={label}
@@ -289,6 +343,45 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
           </g>
         );
       })}
+
+      {/* Edge handles on the selected cabinet: drag one to make it wider or deeper. */}
+      {(() => {
+        const c = editable && onResize && !drag?.moved ? cabinets.find(x => x.id === selectedId) : undefined;
+        if (!c) return null;
+        const r = placedRect(c.placement, c.box);
+        const thick = fs * 0.5;
+        const len = (span: number) => Math.min(fs * 2.4, span * 0.5);
+        const edges: { edge: Edge; x: number; y: number; w: number; h: number }[] = [
+          { edge: 'x0', x: r.x0 - thick / 2, y: (r.y0 + r.y1) / 2 - len(r.y1 - r.y0) / 2, w: thick, h: len(r.y1 - r.y0) },
+          { edge: 'x1', x: r.x1 - thick / 2, y: (r.y0 + r.y1) / 2 - len(r.y1 - r.y0) / 2, w: thick, h: len(r.y1 - r.y0) },
+          { edge: 'y0', x: (r.x0 + r.x1) / 2 - len(r.x1 - r.x0) / 2, y: r.y0 - thick / 2, w: len(r.x1 - r.x0), h: thick },
+          { edge: 'y1', x: (r.x0 + r.x1) / 2 - len(r.x1 - r.x0) / 2, y: r.y1 - thick / 2, w: len(r.x1 - r.x0), h: thick },
+        ];
+        const g = resize?.id === c.id ? resize.rect : null;
+        const horizontal = resize ? resize.edge[0] === 'x' : true;
+        return (
+          <g className="room-plan-resize">
+            {g && (
+              <>
+                <rect className="room-plan-resize-ghost" x={g.x0} y={g.y0} width={g.x1 - g.x0} height={g.y1 - g.y0} />
+                {horizontal
+                  ? <DimH x1={g.x0} x2={g.x1} y={g.y0 - fs * 1.1} label={fmt(g.x1 - g.x0)} fs={fs} />
+                  : <DimV y1={g.y0} y2={g.y1} x={g.x0 - fs * 1.1} label={fmt(g.y1 - g.y0)} fs={fs} />}
+              </>
+            )}
+            {!g && edges.map(h => (
+              <rect
+                key={h.edge}
+                className={`room-plan-handle is-${h.edge[0]}`}
+                x={h.x} y={h.y} width={h.w} height={h.h} rx={thick / 2}
+                onPointerDown={e => onResizeDown(e, c, h.edge)}
+              >
+                <title>Drag to make it {h.edge[0] === 'x' ? 'wider or narrower' : 'deeper or shallower'} (hold Alt for 1/16″ steps)</title>
+              </rect>
+            ))}
+          </g>
+        );
+      })()}
     </svg>
   );
 }
