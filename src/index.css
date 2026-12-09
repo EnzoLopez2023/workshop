@@ -9280,6 +9280,70 @@ tbody td {
   touch-action: none;
 }
 
+/* The plan and its zoom buttons, floating in its top-right corner. */
+.room-plan-frame {
+  position: relative;
+}
+
+.room-plan-zoom {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-default);
+  background: var(--color-surface);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+}
+
+.room-plan-zoom-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: calc(var(--radius-default) - 2px);
+  background: transparent;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.room-plan-zoom-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-action) 12%, transparent);
+  color: var(--color-action);
+}
+
+.room-plan-zoom-btn:disabled {
+  color: var(--color-muted);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.room-plan-zoom-btn:focus-visible {
+  outline: 2px solid var(--color-action);
+  outline-offset: 1px;
+}
+
+.room-plan-zoom-level {
+  padding: 0 6px 0 4px;
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.room-plan.is-zoomed .room-plan-floor {
+  cursor: grab;
+}
+
+.room-plan.is-panning,
+.room-plan.is-panning .room-plan-floor {
+  cursor: grabbing;
+}
+
 .room-plan.is-drop-target {
   outline: 3px dashed var(--color-action);
   outline-offset: -3px;
@@ -9534,11 +9598,16 @@ tbody td {
     flex: none;
   }
 
-  .builtin-room-preview > .room-plan,
-  .builtin-plan > .room-plan {
+  .builtin-room-preview > .room-plan-frame,
+  .builtin-plan > .room-plan-frame {
     flex: 1 1 0;
     min-height: 0;
     height: 0;
+  }
+
+  .builtin-room-preview > .room-plan-frame > .room-plan,
+  .builtin-plan > .room-plan-frame > .room-plan {
+    height: 100%;
     max-height: none;
   }
 }

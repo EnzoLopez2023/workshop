@@ -3,7 +3,8 @@
 // keyboard) and dropped in from the cabinet list. Windows, doors, closets and doorways
 // can be dragged along their wall, with their positions dimensioned outside it.
 
-import { useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
 import { DimH, DimV } from './builderControls';
 import {
   WALL_THICKNESS, clampPlacement, frontLine, modelToPlan, nextRotation, placedRect, placedRects, snapPlacement, rectsTouch, wallBand, wallLength, wallsTouching,
@@ -79,7 +80,54 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
   // Room for a row of position dimensions outside a wall, inside the overall one.
   const chainRoom = (wall: Wall) => (chainWalls.has(wall) ? fs * 1.3 : 0);
   const margin = T + closetDepth + fs * 3.2 + (chainWalls.size ? fs * 1.3 : 0);
-  const viewBox = `${-margin} ${-margin} ${room.width + margin * 2} ${room.depth + margin * 2}`;
+  const full: View = { x: -margin, y: -margin, w: room.width + margin * 2, h: room.depth + margin * 2 };
+
+  // Zoom: a window onto the full plan (null shows all of it). Pinch, or Ctrl/⌘ + scroll,
+  // zooms around the pointer; zoomed in, scrolling and dragging the floor pan it.
+  const [zoomView, setZoomView] = useState<View | null>(null);
+  const [pan, setPan] = useState<{ clientX: number; clientY: number; from: View; perPx: number; moved: boolean } | null>(null);
+  const fitView = (v: View): View | null => {
+    const w = Math.min(Math.max(v.w, full.w / MAX_ZOOM), full.w);
+    if (w >= full.w - 1e-6) return null;
+    const h = w * (full.h / full.w);
+    const cx = v.x + v.w / 2;
+    const cy = v.y + v.h / 2;
+    return {
+      x: Math.min(Math.max(cx - w / 2, full.x), full.x + full.w - w),
+      y: Math.min(Math.max(cy - h / 2, full.y), full.y + full.h - h),
+      w, h,
+    };
+  };
+  const view = zoomView ? fitView(zoomView) : null;
+  const shownView = view ?? full;
+  const zoom = full.w / shownView.w;
+  const viewBox = `${shownView.x} ${shownView.y} ${shownView.w} ${shownView.h}`;
+  /** Zooms by `factor` keeping plan point (px, py) where it is on screen (default: the middle). */
+  const zoomBy = (factor: number, px = shownView.x + shownView.w / 2, py = shownView.y + shownView.h / 2) => {
+    const w = shownView.w / factor;
+    const h = shownView.h / factor;
+    setZoomView(fitView({ x: px - (px - shownView.x) / factor, y: py - (py - shownView.y) / factor, w, h }));
+  };
+  // Wheel events need a non-passive listener to stop the page scrolling while zooming or panning.
+  const wheelRef = useRef<(e: WheelEvent) => void>(() => undefined);
+  wheelRef.current = (e: WheelEvent) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const at = toPlan(e.clientX, e.clientY);
+      if (at) zoomBy(Math.exp(-e.deltaY * 0.01), at[0], at[1]);
+    } else if (view) {
+      e.preventDefault();
+      const perPx = 1 / (svgRef.current?.getScreenCTM()?.a || 1);
+      setZoomView(fitView({ ...view, x: view.x + e.deltaX * perPx, y: view.y + e.deltaY * perPx }));
+    }
+  };
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (e: WheelEvent) => wheelRef.current(e);
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onWheel);
+  }, []);
 
   const toPlan = (clientX: number, clientY: number): [number, number] | null => {
     const svg = svgRef.current;
@@ -175,6 +223,13 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
   };
 
   const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
+    if (pan) {
+      const dx = (e.clientX - pan.clientX) * pan.perPx;
+      const dy = (e.clientY - pan.clientY) * pan.perPx;
+      setZoomView(fitView({ ...pan.from, x: pan.from.x - dx, y: pan.from.y - dy }));
+      if (!pan.moved && Math.hypot(e.clientX - pan.clientX, e.clientY - pan.clientY) > 3) setPan({ ...pan, moved: true });
+      return;
+    }
     if (resize) { resizeTo(e); return; }
     if (openingDrag) {
       const at = toPlan(e.clientX, e.clientY);
@@ -202,6 +257,7 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
     setDrag({ ...drag, placement: { x: snapped.x, y: snapped.y, rotation: snapped.rotation }, moved: true });
   };
   const endDrag = () => {
+    if (pan) { setPan(null); return; }
     if (resize) {
       const c = cabinets.find(x => x.id === resize.id);
       const start = c && placedRect(c.placement, c.box);
@@ -255,9 +311,10 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
   };
 
   return (
+    <div className="room-plan-frame">
     <svg
       ref={svgRef}
-      className={`room-plan${editable ? ' is-editable' : ''}${dropHover ? ' is-drop-target' : ''}${drag || openingDrag ? ' is-dragging' : ''}${resize ? ` is-resizing is-resizing-${resize.edge[0]}` : ''}`}
+      className={`room-plan${editable ? ' is-editable' : ''}${dropHover ? ' is-drop-target' : ''}${drag || openingDrag ? ' is-dragging' : ''}${resize ? ` is-resizing is-resizing-${resize.edge[0]}` : ''}${view ? ' is-zoomed' : ''}${pan ? ' is-panning' : ''}`}
       viewBox={viewBox}
       role="group"
       aria-label={label}
@@ -265,7 +322,15 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
       onPointerDown={e => {
-        if (e.target === e.currentTarget || (e.target as Element).classList.contains('room-plan-floor')) { onSelect?.(null); onSelectOpening?.(null); }
+        if (e.target === e.currentTarget || (e.target as Element).classList.contains('room-plan-floor')) {
+          onSelect?.(null);
+          onSelectOpening?.(null);
+          // Zoomed in, the empty floor drags the view around.
+          if (view && e.button === 0) {
+            svgRef.current?.setPointerCapture(e.pointerId);
+            setPan({ clientX: e.clientX, clientY: e.clientY, from: view, perPx: 1 / (svgRef.current?.getScreenCTM()?.a || 1), moved: false });
+          }
+        }
       }}
       onDragOver={onDragOver}
       onDragLeave={() => setDropHover(false)}
@@ -355,8 +420,8 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
         const c = editable && onResize && !drag?.moved ? cabinets.find(x => x.id === selectedId) : undefined;
         if (!c) return null;
         const r = placedRect(c.placement, c.box);
-        const thick = fs * 0.5;
-        const len = (span: number) => Math.min(fs * 2.4, span * 0.5);
+        const thick = fs * 0.5 / zoom;
+        const len = (span: number) => Math.min(fs * 2.4 / zoom, span * 0.5);
         const edges: { edge: Edge; x: number; y: number; w: number; h: number }[] = [
           { edge: 'x0', x: r.x0 - thick / 2, y: (r.y0 + r.y1) / 2 - len(r.y1 - r.y0) / 2, w: thick, h: len(r.y1 - r.y0) },
           { edge: 'x1', x: r.x1 - thick / 2, y: (r.y0 + r.y1) / 2 - len(r.y1 - r.y0) / 2, w: thick, h: len(r.y1 - r.y0) },
@@ -389,8 +454,27 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
         );
       })()}
     </svg>
+    <div className="room-plan-zoom" role="group" aria-label="Zoom">
+      <button type="button" className="room-plan-zoom-btn" aria-label="Zoom in" title="Zoom in (or pinch, or Ctrl/⌘ + scroll)" onClick={() => zoomBy(1.5)} disabled={zoom >= MAX_ZOOM - 1e-6}>
+        <ZoomIn size={16} aria-hidden="true" />
+      </button>
+      <button type="button" className="room-plan-zoom-btn" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(1 / 1.5)} disabled={!view}>
+        <ZoomOut size={16} aria-hidden="true" />
+      </button>
+      <button type="button" className="room-plan-zoom-btn" aria-label="Show the whole room" title="Show the whole room" onClick={() => setZoomView(null)} disabled={!view}>
+        <Maximize2 size={16} aria-hidden="true" />
+      </button>
+      {view && <span className="room-plan-zoom-level" aria-live="polite">{Math.round(zoom * 100)}%</span>}
+    </div>
+    </div>
   );
 }
+
+/** A window onto the plan, in plan inches. */
+interface View { x: number; y: number; w: number; h: number }
+
+/** Furthest the top view zooms in. */
+const MAX_ZOOM = 8;
 
 const OPENING_NAMES: Record<RoomOpening['kind'], string> = { window: 'Window', door: 'Door', closet: 'Closet', opening: 'Doorway' };
 const WALL_NAMES: Record<Wall, string> = { north: 'top', east: 'right', south: 'bottom', west: 'left' };

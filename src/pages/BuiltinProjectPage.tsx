@@ -641,7 +641,7 @@ export default function BuiltinProjectPage() {
               snap={snap}
               label={`Top view of the room with ${planCabinets.length} cabinet${planCabinets.length === 1 ? '' : 's'} placed. The front of each cabinet is the heavy edge.`}
             />
-            <p className="builtin-hint">The heavy edge is each cabinet’s front. Dashed cabinets hang on the wall. With Snap on, cabinets snap to the walls and to each other as you drag; with it off they go exactly where you drop them (hold Alt for the opposite). Select one and use the arrow keys to nudge (Shift for 12″), R to turn; drag its edge handles to resize it (they snap to walls and neighbours), or type an exact width and depth above. Resizing changes the saved design, so every copy follows. Windows, doors and closets slide along their wall the same way.</p>
+            <p className="builtin-hint">The heavy edge is each cabinet’s front. Dashed cabinets hang on the wall. With Snap on, cabinets snap to the walls and to each other as you drag; with it off they go exactly where you drop them (hold Alt for the opposite). Select one and use the arrow keys to nudge (Shift for 12″), R to turn; drag its edge handles to resize it (they snap to walls and neighbours), or type an exact width and depth above. Resizing changes the saved design, so every copy follows. Windows, doors and closets slide along their wall the same way. Zoom with the buttons in the corner, a pinch, or Ctrl/⌘ + scroll; zoomed in, scroll or drag the empty floor to look around.</p>
             {issues.length > 0 && (
               <ul className="builder-notes builtin-issues" role="status">{issues.map((i, n) => <li key={n}>{i.message}</li>)}</ul>
             )}
