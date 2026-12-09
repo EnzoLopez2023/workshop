@@ -91,6 +91,12 @@ interface Stage {
   showDims: boolean;
   /** Where the labels go on screen, updated every frame. */
   placeLabels: (labels: DimLabel[] | null) => void;
+  /** Where the resize handles go on screen, updated every frame. */
+  placeHandles: (handles: DimHandle[] | null) => void;
+  /** While a handle is dragged: the axis and how far (inches) the box is stretched. */
+  stretch: { axis: DimAxis; by: number } | null;
+  /** The stretched box's outline, while a handle is dragged. */
+  ghost: THREE.LineSegments;
   /** The measure tool: up to two picked points (scene coordinates), the line between them, and its label. */
   measurePts: THREE.Vector3[];
   measureNames?: string[];
@@ -100,7 +106,14 @@ interface Stage {
 
 interface MeasureLabel { x: number; y: number; value: number; parts: [string, string] }
 
-interface DimLabel { axis: 'width' | 'height' | 'depth'; x: number; y: number; value: number }
+type DimAxis = 'width' | 'height' | 'depth';
+interface DimLabel { axis: DimAxis; x: number; y: number; value: number }
+/** A resize handle on the measured box's moving face: where it is and how many pixels one inch moves it on screen. */
+interface DimHandle { axis: DimAxis; x: number; y: number; px: [number, number] }
+
+/** Dragged sizes snap to this (inches); hold Alt for 1/16. */
+const DRAG_STEP = 0.25;
+const FINE_STEP = 1 / 16;
 
 /** How far a drawer travels per frame, as a share of what's left — a quick ease-out. */
 const SLIDE_EASE = 0.22;
@@ -127,6 +140,8 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
   const [explodable, setExplodable] = useState(false);
   const [showDims, setShowDims] = useState(true);
   const [dimLabels, setDimLabels] = useState<DimLabel[] | null>(null);
+  const [dimHandles, setDimHandles] = useState<DimHandle[] | null>(null);
+  const [dragging, setDragging] = useState<DimAxis | null>(null);
   const [measuring, setMeasuring] = useState(false);
   const [measure, setMeasure] = useState<MeasureLabel | null>(null);
   const [editing, setEditing] = useState<DimLabel['axis'] | null>(null);
@@ -186,6 +201,15 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
     dims.renderOrder = 10;
     dims.frustumCulled = false;
     scene.add(dims);
+    // While a size is dragged, the stretched box's outline in the measure tool's orange.
+    const ghost = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
+      new THREE.LineBasicMaterial({ color: 0xd9531e, depthTest: false, transparent: true, opacity: 0.9 }),
+    );
+    ghost.renderOrder = 11;
+    ghost.visible = false;
+    ghost.frustumCulled = false;
+    scene.add(ghost);
     // The measure tool's line, drawn over everything like the dimensions.
     const measureLine = new THREE.Line(
       new THREE.BufferGeometry(),
@@ -332,6 +356,9 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
       dims,
       showDims: true,
       placeLabels: labels => setDimLabels(prev => (sameLabels(prev, labels) ? prev : labels)),
+      placeHandles: handles => setDimHandles(prev => (sameHandles(prev, handles) ? prev : handles)),
+      stretch: null,
+      ghost,
       measurePts: [],
       measureLine,
       placeMeasure: label => setMeasure(prev => (prev === label || (prev && label && Math.abs(prev.x - label.x) < 0.5 && Math.abs(prev.y - label.y) < 0.5 && prev.value === label.value) ? prev : label)),
@@ -618,12 +645,67 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
               {movable > 0 && <small>or click a {moverKinds.drawers && moverKinds.doors ? 'drawer or door' : moverKinds.doors ? 'door' : 'drawer'}</small>}
             </div>
           )}
+          {formatLength && showDims && onEditDimension && !measuring && dimHandles?.filter(h => (!dimAxes || dimAxes.includes(h.axis)) && (!editableAxes || editableAxes.includes(h.axis))).map(h => {
+            const label = dimLabels?.find(l => l.axis === h.axis);
+            const letter = dimLetters?.[h.axis] ?? (h.axis === 'width' ? 'W' : h.axis === 'height' ? 'H' : 'D');
+            const word = letter === 'W' ? 'width' : letter === 'D' ? 'depth' : letter === 'H' ? 'height' : h.axis;
+            return (
+              <span key={h.axis} className={`shelf-viewer-handle is-${h.axis}${dragging === h.axis ? ' is-dragging' : ''}${dimsTitle ? ' is-part' : ''}`}
+                style={{ left: h.x, top: h.y }}
+                role="slider" tabIndex={-1} aria-label={`Drag to change the ${dimsTitle ? `${dimsTitle}’s ${word}` : `overall ${word}`}`}
+                aria-valuenow={label?.value} title={`Drag to change the ${word}${label && formatLength ? ` (${formatLength(label.value)})` : ''} — hold Alt for 1/16″ steps`}
+                onPointerDown={e => {
+                  const stage = stageRef.current;
+                  if (!stage || !label || e.button !== 0) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                  const shown = label.value;
+                  const [ux, uy] = h.px;
+                  const len2 = ux * ux + uy * uy;
+                  if (len2 < 1e-6) return;
+                  const start = { x: e.clientX, y: e.clientY };
+                  stage.controls.enabled = false;
+                  stage.stretch = { axis: h.axis, by: 0 };
+                  setDragging(h.axis);
+                  const el = e.currentTarget as HTMLElement;
+                  const move = (ev: PointerEvent) => {
+                    const raw = ((ev.clientX - start.x) * ux + (ev.clientY - start.y) * uy) / len2;
+                    const step = ev.altKey ? FINE_STEP : DRAG_STEP;
+                    // Snap the size itself, not the change, so it lands on a round number.
+                    const size = Math.max(Math.round((shown + raw) / step) * step, 1);
+                    stage.stretch = { axis: h.axis, by: size - shown };
+                    stage.render();
+                  };
+                  // Esc lets go without changing anything.
+                  const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') end(new PointerEvent('pointercancel')); };
+                  const end = (ev: PointerEvent) => {
+                    el.removeEventListener('pointermove', move);
+                    el.removeEventListener('pointerup', end);
+                    el.removeEventListener('pointercancel', end);
+                    window.removeEventListener('keydown', key);
+                    if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+                    const by = stage.stretch?.by ?? 0;
+                    stage.stretch = null;
+                    stage.controls.enabled = true;
+                    setDragging(null);
+                    stage.render();
+                    if (ev.type === 'pointerup' && Math.abs(by) > 1e-6) onEditDimension(h.axis, shown + by, shown);
+                  };
+                  el.addEventListener('pointermove', move);
+                  el.addEventListener('pointerup', end);
+                  el.addEventListener('pointercancel', end);
+                  window.addEventListener('keydown', key);
+                }}
+              />
+            );
+          })}
           {formatLength && showDims && dimLabels?.filter(l => !dimAxes || dimAxes.includes(l.axis)).map(l => {
             const letter = dimLetters?.[l.axis] ?? (l.axis === 'width' ? 'W' : l.axis === 'height' ? 'H' : 'D');
             const word = letter === 'W' ? 'width' : letter === 'D' ? 'depth' : letter === 'H' ? 'height' : l.axis;
             const what = dimsTitle ? `${dimsTitle}’s ${word}` : `overall ${word}`;
             const editable = !!onEditDimension && !!parseLength && !measuring && (!editableAxes || editableAxes.includes(l.axis));
-            const part = dimsTitle ? ' is-part' : '';
+            const part = (dimsTitle ? ' is-part' : '') + (dragging === l.axis ? ' is-live' : '');
             if (editing === l.axis) {
               let done = false;
               const commit = () => {
@@ -712,13 +794,26 @@ const sameLabels = (a: DimLabel[] | null, b: DimLabel[] | null) =>
  * at their midpoints on screen. Called every frame the view changes.
  */
 function updateDims(stage: Stage) {
-  const { dims, bounds: b, camera, renderer } = stage;
-  if (!stage.showDims || !b) {
+  const { dims, bounds: built, camera, renderer, ghost } = stage;
+  if (!stage.showDims || !built) {
     dims.visible = false;
+    ghost.visible = false;
     stage.placeLabels(null);
+    stage.placeHandles(null);
     return;
   }
   dims.visible = true;
+  // A dragged handle stretches the box from its moving face: right (+x), up (+y) or front (+z).
+  const b = built.clone();
+  if (stage.stretch) {
+    const k = stage.stretch.axis === 'width' ? 'x' : stage.stretch.axis === 'height' ? 'y' : 'z';
+    b.max[k] = Math.max(b.max[k] + stage.stretch.by, b.min[k] + 1);
+    ghost.visible = true;
+    b.getSize(ghost.scale);
+    b.getCenter(ghost.position);
+  } else {
+    ghost.visible = false;
+  }
   const c = camera.position;
   const center = b.getCenter(new THREE.Vector3());
   const size = b.getSize(new THREE.Vector3());
@@ -763,7 +858,22 @@ function updateDims(stage: Stage) {
   add('depth', v(xd, y0, center.z), size.z);
   add('height', v(xh, center.y, zFar), size.y);
   stage.placeLabels(labels);
+
+  // A handle in the middle of each moving face, and how far one inch along its axis moves on screen.
+  const handles: DimHandle[] = [];
+  const handle = (axis: DimAxis, at: THREE.Vector3, dir: THREE.Vector3) => {
+    const p = place(at);
+    const q = place(at.clone().add(dir));
+    if (p && q) handles.push({ axis, x: p.x, y: p.y, px: [q.x - p.x, q.y - p.y] });
+  };
+  handle('width', v(b.max.x, center.y, center.z), v(1, 0, 0));
+  handle('height', v(center.x, b.max.y, center.z), v(0, 1, 0));
+  handle('depth', v(center.x, center.y, b.max.z), v(0, 0, 1));
+  stage.placeHandles(handles);
 }
+
+const sameHandles = (a: DimHandle[] | null, b: DimHandle[] | null) =>
+  a === b || (!!a && !!b && a.length === b.length && a.every((h, i) => h.axis === b[i].axis && Math.abs(h.x - b[i].x) < 0.5 && Math.abs(h.y - b[i].y) < 0.5));
 
 
 /** The measure tool: draws the line between the two picked points and places its label at the midpoint. */

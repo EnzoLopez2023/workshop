@@ -115,7 +115,7 @@ export default function DrawerSelectionInspector({ focus, value: r, plan, units,
         <div>
           <h3>{chip.label}</h3>
           {size && <p>{size}</p>}
-          {kind !== 'corner' && <p className="drawer-selection-tip">Click its width in the view to type a new one.</p>}
+          {kind !== 'corner' && <p className="drawer-selection-tip">Drag the dot on its side in the view, or click its width to type one.</p>}
         </div>
         <Button variant="ghost" onClick={() => onFocus(null)} title="Back to the whole unit">
           <X size={15} aria-hidden="true" /> Whole unit

@@ -11077,6 +11077,60 @@ button.shelf-viewer-dim.is-editable:hover {
   background: var(--color-surface);
 }
 
+/* Drag handles on the measured box's moving faces (Built-in Studio). */
+.shelf-viewer-handle {
+  position: absolute;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--color-annotation);
+  border-radius: 50%;
+  background: var(--color-surface);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  transform: translate(-50%, -50%);
+  touch-action: none;
+  cursor: grab;
+}
+
+.shelf-viewer-handle::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--color-annotation);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.shelf-viewer-handle:hover::after,
+.shelf-viewer-handle.is-dragging::after {
+  opacity: 1;
+}
+
+.shelf-viewer-handle.is-dragging {
+  z-index: 3;
+  border-color: #d9531e;
+  cursor: grabbing;
+}
+
+.shelf-viewer-handle.is-dragging::after {
+  background: #d9531e;
+}
+
+.shelf-viewer-dim.is-live {
+  z-index: 3;
+  border-color: #d9531e;
+  color: #b8400f;
+}
+
+.shelf-viewer-handle.is-part {
+  border-color: var(--color-action);
+}
+
+.shelf-viewer-handle.is-part::after {
+  background: var(--color-action);
+}
+
 /* A picked cabinet's own sizes, in the selection's colour. */
 .shelf-viewer-dim.is-part {
   border-color: color-mix(in srgb, var(--color-action) 60%, transparent);
