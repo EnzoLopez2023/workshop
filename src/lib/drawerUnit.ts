@@ -31,7 +31,7 @@ import {
 import { hingePositions } from './shelfExport.ts';
 import { INSERT_NAMES, INSERT_PLAY, layoutInsert, pieceOutline, type DrawerInsert, type InsertLayout } from './drawerInserts.ts';
 import type { GridfinityBin } from './gridfinity.ts';
-import { buildRun, readRun, runToFields, RUN_GROMMET, RUN_REPLACED, type RunConfig, type RunFields, type RunPlan } from './drawerRun.ts';
+import { buildRun, readRun, runToFields, RUN_COUNTERTOP, RUN_GROMMET, RUN_REPLACED, type RunConfig, type RunFields, type RunPlan } from './drawerRun.ts';
 import { bookcaseSideCut, bookcaseSolids, bookcaseToFields, buildBookcase, readBookcase, type BookcaseConfig, type BookcaseFields, type BookcasePlan } from './drawerBookcase.ts';
 import type { ToolPocket } from './drawerInserts.ts';
 import { buildTable, DEFAULT_TABLE_INSET, DEFAULT_TABLE_INSET_FRONT, DEFAULT_BUTCHER_THICKNESS, tableSolids, type TableCorner, type TablePlan, type TableSupport, type TableTopMaterial } from './drawerTable.ts';
@@ -3402,11 +3402,17 @@ export function drawerDesignToFields(saved: SavedDrawerDesign): DrawerDesignFiel
     pocketCase: c.pocketCase === true,
     boxJoinery: c.boxJoinery === 'pocket' ? 'pocket' : 'rabbet',
     countertop: !!c.countertop,
-    counterMaterial: c.countertop?.material ?? DEFAULT_COUNTERTOP.material,
-    counterThickness: L(c.countertop?.thickness ?? DEFAULT_COUNTERTOP.thickness),
-    counterLayers: c.countertop?.layers ?? DEFAULT_COUNTERTOP.layers,
-    counterOverhangFront: L(c.countertop?.overhangFront ?? DEFAULT_COUNTERTOP.overhangFront),
-    counterOverhangSides: L(c.countertop?.overhangSides ?? DEFAULT_COUNTERTOP.overhangSides),
+    // A wall run with no uppers keeps its countertop on the run.
+    ...(() => {
+      const ct = c.run?.enabled && !c.bookcase?.enabled ? c.run.countertop ?? RUN_COUNTERTOP : c.countertop ?? DEFAULT_COUNTERTOP;
+      return {
+        counterMaterial: ct.material,
+        counterThickness: L(ct.thickness),
+        counterLayers: ct.layers,
+        counterOverhangFront: L(ct.overhangFront),
+        counterOverhangSides: L(ct.overhangSides),
+      };
+    })(),
     scribe: c.scribe ? L(c.scribe) : '0',
     bandingThickness: c.bandingThickness ? `${Math.round(c.bandingThickness * 25.4 * 10) / 10} mm` : '0.5 mm',
     insertKinds: Array.from({ length: c.drawers }, (_, i) => (c.doors?.[i] ? 'door' : c.openSlots?.[i] ? 'cubby' : c.inserts?.[i]?.kind ?? 'none')),

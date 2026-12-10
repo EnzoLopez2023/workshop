@@ -11404,3 +11404,97 @@ button.shelf-viewer-dim.is-editable small::after {
     grid-template-columns: 220px minmax(0, 1fr) 290px;
   }
 }
+
+/* What are you building? — one choice at the top of the settings. */
+.drawer-build-kind .shelf-chips {
+  flex-wrap: wrap;
+}
+
+/* A wall run's cabinets and desk gaps, one line each; Edit opens one on its own. */
+.drawer-run-section.is-row {
+  padding: 4px 4px 4px 0;
+}
+
+.drawer-run-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'name edit' 'what what';
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.drawer-run-row:hover,
+.drawer-run-row:focus-visible {
+  background: color-mix(in srgb, var(--color-action) 10%, transparent);
+}
+
+.drawer-run-row strong {
+  grid-area: name;
+}
+
+.drawer-run-row span {
+  grid-area: what;
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer-run-row small {
+  grid-area: edit;
+  color: var(--color-action);
+  font-weight: 600;
+}
+
+.drawer-run-section.is-row > .form-field,
+.drawer-run-section.is-row > label {
+  grid-column: 1 / -1;
+  padding-left: 10px;
+}
+
+/* Settings most designs never touch, folded until opened. */
+.shelf-more {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-divider);
+}
+
+.shelf-more > summary {
+  color: var(--color-action);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wb-status-units {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+/* Groups that share a section show their heading, so the countertop, uppers and power read apart. */
+.wb-inspector .shelf-group.is-titled > legend {
+  display: block;
+  padding: 10px 0 2px;
+  color: var(--color-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}

@@ -517,3 +517,20 @@ test('the blind front and depth survive the form', () => {
   assert.equal(saved.config.run.corner.blindFront, 'open');
   assert.equal(saved.config.run.corner.blindDepth, 20);
 });
+
+test('a wall run with no uppers can set its own countertop, and it is saved', () => {
+  const run = { ...cornerRun(), corner: undefined, countertop: { material: 'butcher', thickness: 1.75, layers: 1, overhangFront: 1.5, overhangSides: 2 } };
+  const c = { ...base, run };
+  const p = buildDrawerPlan(c);
+  assert.deepEqual(p.errors, []);
+  const ct = p.run.countertop;
+  assert.equal(ct.material, 'butcher');
+  close(ct.y1 - ct.y0, 1.75, 'butcher thickness');
+  close(-ct.z0, 1.5, 'front overhang (inset fronts)');
+  assert.ok(p.parts.some(x => x.name === 'Run countertop (butcher block)'));
+  const read = readSavedDrawerDesign(JSON.parse(JSON.stringify(toSavedDrawerDesign(c, 'in', 'overall'))));
+  assert.deepEqual(read.config.run.countertop, run.countertop);
+  // With no countertop set, a run keeps its two layers of plywood.
+  const plain = buildDrawerPlan({ ...base, run: { ...run, countertop: undefined } });
+  assert.equal(plain.run.countertop.layers, 2);
+});

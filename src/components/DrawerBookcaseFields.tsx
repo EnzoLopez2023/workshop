@@ -14,16 +14,6 @@ const SEAT_OPTIONS = [
   { value: 'stacked', label: 'Straight on the case' },
 ] as const;
 
-const COUNTER_OPTIONS = [
-  { value: 'plywood', label: 'Plywood' },
-  { value: 'butcher', label: 'Butcher block' },
-] as const;
-
-const LAYER_OPTIONS = [
-  { value: '1', label: 'Single' },
-  { value: '2', label: 'Double thickness' },
-] as const;
-
 const SHELF_JOINT_OPTIONS = [
   { value: 'dado', label: 'Dadoed' },
   { value: 'butt', label: 'Screwed' },
@@ -73,56 +63,31 @@ export default function DrawerBookcaseFields({ value: b, units, errors, plan, fm
     const each = (height - open - 2 * T - n * shelfStock(T)) / (n + 1);
     return each > 0 ? `Openings about ${fmt(Math.floor(each * 8) / 8)} tall` : '';
   })();
+  // What's set under "More", so it's clear something's there while it's folded.
+  const moreCount = [b.top !== 'none', b.lips, b.pegboard, b.outlet, b.shelfLights, b.taskLight, !!b.shelfThickness?.trim(), !!b.backThickness?.trim(), b.shelvesScrewed, !!b.ceilingHeight.trim()].filter(Boolean).length;
+  // Opened when one of its settings has an error, so it can be seen.
+  const moreOpen = ['capProjection', 'crownHeight', 'crownProjection', 'valanceHeight', 'shelfThickness', 'backThickness', 'ceilingHeight'].some(k => errors[k]);
   return (
-    <fieldset className="shelf-group" data-tour="fs-bookcase" id="drawer-bookcase" data-part="uppers">
+    <fieldset className="shelf-group is-titled" data-tour="fs-bookcase" id="drawer-bookcase" data-part="uppers">
       <legend>{inRun ? 'Uppers' : 'Bookcase above'}</legend>
       <Toggle
         label={inRun ? 'Uppers over the run' : 'Put a bookcase on top'}
         disabledReason={b.enabled ? undefined : blockedReason}
         checked={b.enabled}
-        hint="A built-in hutch: shelves and doors above the drawers, on a countertop or straight on the case. Floor-standing units only."
+        hint="A built-in hutch: shelves and doors above the drawers. Set the countertop under it in the Countertop group."
         onChange={enabled => onChange({ enabled })}
       />
       {b.enabled && (
         <>
-          <SegmentedControl label="Sits" value={b.seat} options={SEAT_OPTIONS} onChange={seat => onChange({ seat })} />
-          {b.seat === 'countertop' && (
-            <>
-              <SegmentedControl label="Countertop" value={b.counterMaterial} options={COUNTER_OPTIONS} onChange={counterMaterial => onChange({ counterMaterial })} />
-              <div className="shelf-field-grid">
-                {b.counterMaterial === 'plywood'
-                  ? <SegmentedControl label="Thickness" value={String(b.counterLayers) as '1' | '2'} options={LAYER_OPTIONS} onChange={v => onChange({ counterLayers: v === '2' ? 2 : 1 })} />
-                  : <LengthField unit={units} label="Top thickness" value={b.counterThickness} error={errors.counterThickness} hint="1 1/2″ is common." onChange={counterThickness => onChange({ counterThickness })} />}
-                <LengthField unit={units} label="Front overhang" value={b.overhangFront} error={errors.overhangFront} hint="Past the drawer fronts." onChange={overhangFront => onChange({ overhangFront })} />
-                <LengthField unit={units} label="End overhang" value={b.overhangSides} error={errors.overhangSides} hint="Only over the ends that show." onChange={overhangSides => onChange({ overhangSides })} />
-              </div>
-            </>
+          {/* The countertop under it is set in the Countertop group; in a run it must sit on it. */}
+          {inRun && b.seat === 'stacked' && (
+            <SegmentedControl label="Sits" value={b.seat} options={SEAT_OPTIONS} onChange={seat => onChange({ seat })} />
           )}
           <div className="shelf-field-grid">
             <LengthField unit={units} label="Bookcase height" value={b.height} error={errors.height}
               hint={bp ? `Top at ${fmt(bp.totalHeight)} from the floor` : 'Its own height, above the counter or case.'} onChange={height => onChange({ height })} />
             <LengthField unit={units} label="Bookcase depth" value={b.depth} error={errors.depth}
               hint={b.seat === 'countertop' ? 'Back included; 10–12″ suits books and leaves a work surface.' : 'Back included; up to the case depth.'} onChange={depth => onChange({ depth })} />
-            <LengthField unit={units} label="Ceiling height" value={b.ceilingHeight} error={errors.ceilingHeight} placeholder="Optional"
-              hint="Checks it fits, and that you can tilt it up in place." onChange={ceilingHeight => onChange({ ceilingHeight })} />
-          </div>
-          <div className="shelf-field-grid">
-            <LengthField unit={units} label="Shelf plywood" value={b.shelfThickness ?? ''} error={errors.shelfThickness}
-              placeholder={`Same as the case${bp ? ` (${fmt(bp.shelfConfig.thickness)})` : ''}`}
-              hint="Fixed and adjustable shelves; thicker sags less. Blank matches the case."
-              onChange={shelfThickness => onChange({ shelfThickness })} />
-            <div className="form-field">
-              <span className="form-field-label" id="bookcase-shelf-joint">Fixed shelves</span>
-              <SegmentedControl label="Fixed shelf joinery" value={b.shelvesScrewed ? 'butt' : 'dado'} options={SHELF_JOINT_OPTIONS}
-                onChange={v => onChange({ shelvesScrewed: v === 'butt' })} />
-              <small>{b.shelvesScrewed
-                ? 'Glued and screwed through the sides and dividers — no shelf dados to cut. The top and bottom stay in dados.'
-                : 'Housed in dados in the sides and dividers — stronger, and they set the shelf heights for you.'}</small>
-            </div>
-            <LengthField unit={units} label="Back plywood" value={b.backThickness ?? ''} error={errors.backThickness}
-              placeholder={`Same as the case${bp ? ` (${fmt(bp.shelfConfig.thickness)})` : ''}`}
-              hint={`The back${b.openSpace && !b.floating ? ' and backsplash' : ''}; 1/4″ or 1/2″ is lighter. Blank matches the case.`}
-              onChange={backThickness => onChange({ backThickness })} />
           </div>
           <div className="form-field">
             <label className="form-field-label" htmlFor="bookcase-preset">Shelves for</label>
@@ -171,40 +136,63 @@ export default function DrawerBookcaseFields({ value: b, units, errors, plan, fm
               ))}
             </div>
           </div>
-          <SegmentedControl label="Top trim" value={b.top} options={TOP_OPTIONS} onChange={top => onChange({ top })} />
-          {b.top === 'cap' && (
-            <LengthField unit={units} label="Cap overhang" value={b.capProjection} error={errors.capProjection} hint="Past the front and the ends that show." onChange={capProjection => onChange({ capProjection })} />
-          )}
-          {b.top === 'crown' && (
-            <div className="shelf-field-grid">
-              <LengthField unit={units} label="Crown height" value={b.crownHeight} error={errors.crownHeight} onChange={crownHeight => onChange({ crownHeight })} />
-              <LengthField unit={units} label="Crown projection" value={b.crownProjection} error={errors.crownProjection} hint="How far it stands out from the face." onChange={crownProjection => onChange({ crownProjection })} />
+          <details className="shelf-more" open={moreOpen || undefined}>
+            <summary>More: trim, lights, display and plywood{moreCount ? ` · ${moreCount} on` : ''}</summary>
+            <LengthField unit={units} label="Ceiling height" value={b.ceilingHeight} error={errors.ceilingHeight} placeholder="Optional"
+              hint="Checks it fits, and that you can tilt it up in place." onChange={ceilingHeight => onChange({ ceilingHeight })} />
+            <SegmentedControl label="Top trim" value={b.top} options={TOP_OPTIONS} onChange={top => onChange({ top })} />
+            {b.top === 'cap' && (
+              <LengthField unit={units} label="Cap overhang" value={b.capProjection} error={errors.capProjection} hint="Past the front and the ends that show." onChange={capProjection => onChange({ capProjection })} />
+            )}
+            {b.top === 'crown' && (
+              <div className="shelf-field-grid">
+                <LengthField unit={units} label="Crown height" value={b.crownHeight} error={errors.crownHeight} onChange={crownHeight => onChange({ crownHeight })} />
+                <LengthField unit={units} label="Crown projection" value={b.crownProjection} error={errors.crownProjection} hint="How far it stands out from the face." onChange={crownProjection => onChange({ crownProjection })} />
+              </div>
+            )}
+            <div className="form-field">
+              <span className="form-field-label">Display</span>
+              <Toggle label="Lip on every shelf" checked={b.lips === true}
+                hint="A 3/4″ lip along each shelf’s front, so cutting boards, prints and plates lean back without sliding off."
+                onChange={lips => onChange({ lips })} />
+              <Toggle label="Pegboard in the open space" checked={b.pegboard === true}
+                hint={b.openSpace ? 'Spacer cleats on the back hold a pegboard (Skadis or similar) across the open space, with room behind for the hooks.' : 'Turn on “Open space above the counter” to make room for it.'}
+                onChange={pegboard => onChange({ pegboard, ...(pegboard && !b.openSpace ? { openSpace: true, openHeight: b.openHeight || '18' } : {}) })} />
+              <Toggle label="Outlet in the backsplash" checked={b.outlet === true}
+                hint="A cutout in the back where it runs down to the counter, for a wall outlet above the work surface (needs the open space)."
+                onChange={outlet => onChange({ outlet, ...(outlet && !b.openSpace ? { openSpace: true, openHeight: b.openHeight || '18' } : {}) })} />
+              <Toggle label="Light under every shelf" checked={b.shelfLights === true}
+                hint="A rail under each shelf’s front hides an LED strip, so every shelf is lit from above."
+                onChange={shelfLights => onChange({ shelfLights })} />
             </div>
-          )}
-          <div className="form-field">
-            <span className="form-field-label">Display</span>
-            <Toggle label="Lip on every shelf" checked={b.lips === true}
-              hint="A 3/4″ lip along each shelf’s front, so cutting boards, prints and plates lean back without sliding off."
-              onChange={lips => onChange({ lips })} />
-            <Toggle label="Pegboard in the open space" checked={b.pegboard === true}
-              hint={b.openSpace ? 'Spacer cleats on the back hold a pegboard (Skadis or similar) across the open space, with room behind for the hooks.' : 'Turn on “Open space above the counter” to make room for it.'}
-              onChange={pegboard => onChange({ pegboard, ...(pegboard && !b.openSpace ? { openSpace: true, openHeight: b.openHeight || '18' } : {}) })} />
-            <Toggle label="Outlet in the backsplash" checked={b.outlet === true}
-              hint="A cutout in the back where it runs down to the counter, for a wall outlet above the work surface (needs the open space)."
-              onChange={outlet => onChange({ outlet, ...(outlet && !b.openSpace ? { openSpace: true, openHeight: b.openHeight || '18' } : {}) })} />
-            <Toggle label="Light under every shelf" checked={b.shelfLights === true}
-              hint="A rail under each shelf’s front hides an LED strip, so every shelf is lit from above."
-              onChange={shelfLights => onChange({ shelfLights })} />
-          </div>
-          <Toggle
-            label="Task light"
-            checked={b.taskLight}
-            hint="A valance under the bookcase bottom hides an LED strip over the counter, with a cord grommet through the countertop."
-            onChange={taskLight => onChange({ taskLight })}
-          />
-          {b.taskLight && (
-            <LengthField unit={units} label="Valance height" value={b.valanceHeight} error={errors.valanceHeight} onChange={valanceHeight => onChange({ valanceHeight })} />
-          )}
+            <Toggle
+              label="Task light"
+              checked={b.taskLight}
+              hint="A valance under the bookcase bottom hides an LED strip over the counter, with a cord grommet through the countertop."
+              onChange={taskLight => onChange({ taskLight })}
+            />
+            {b.taskLight && (
+              <LengthField unit={units} label="Valance height" value={b.valanceHeight} error={errors.valanceHeight} onChange={valanceHeight => onChange({ valanceHeight })} />
+            )}
+            <div className="shelf-field-grid">
+              <LengthField unit={units} label="Shelf plywood" value={b.shelfThickness ?? ''} error={errors.shelfThickness}
+                placeholder={`Same as the case${bp ? ` (${fmt(bp.shelfConfig.thickness)})` : ''}`}
+                hint="Fixed and adjustable shelves; thicker sags less. Blank matches the case."
+                onChange={shelfThickness => onChange({ shelfThickness })} />
+              <div className="form-field">
+                <span className="form-field-label" id="bookcase-shelf-joint">Fixed shelves</span>
+                <SegmentedControl label="Fixed shelf joinery" value={b.shelvesScrewed ? 'butt' : 'dado'} options={SHELF_JOINT_OPTIONS}
+                  onChange={v => onChange({ shelvesScrewed: v === 'butt' })} />
+                <small>{b.shelvesScrewed
+                  ? 'Glued and screwed through the sides and dividers — no shelf dados to cut. The top and bottom stay in dados.'
+                  : 'Housed in dados in the sides and dividers — stronger, and they set the shelf heights for you.'}</small>
+              </div>
+              <LengthField unit={units} label="Back plywood" value={b.backThickness ?? ''} error={errors.backThickness}
+                placeholder={`Same as the case${bp ? ` (${fmt(bp.shelfConfig.thickness)})` : ''}`}
+                hint={`The back${b.openSpace && !b.floating ? ' and backsplash' : ''}; 1/4″ or 1/2″ is lighter. Blank matches the case.`}
+                onChange={backThickness => onChange({ backThickness })} />
+            </div>
+          </details>
         </>
       )}
     </fieldset>

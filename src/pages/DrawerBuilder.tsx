@@ -7,6 +7,7 @@ import { Button, PageFrame, SegmentedControl } from '../components/ui';
 import { DimH, DimV, InspectorSection, IssuesPanel, LengthField, Stat, Stepper, ThicknessSelect, Toggle } from '../components/builderControls';
 import { pickPartOfSolid, solidLooselyIsPart } from '../lib/partSelection';
 import DrawerPartCard, { partTagText, type PartCardInfo } from '../components/DrawerPartCard';
+import DrawerCountertopFields, { type CountertopValue } from '../components/DrawerCountertopFields';
 import type { ViewMode } from '../components/ShelfViewer3D';
 import CutListTable from '../components/CutListTable';
 import { useHistoryState, useUndoShortcuts } from '../components/useHistoryState';
@@ -287,8 +288,8 @@ const DRAWER_STEPS: BuilderStep[] = [
 /** Which step a form field lives in (for the step bar's "to fix" badges). */
 function stepOfField(key: string): string {
   if (/^(thickness|boxThickness|bottomThickness|backThickness)$/.test(key)) return 'drawer-step-materials';
-  if (key === 'doorShelfThickness' || key === 'cubbyShelfThickness') return 'drawer-step-size';
-  if (/^(pull|hardware|profile|bandingThickness)/.test(key)) return 'drawer-step-look';
+  if (key === 'doorShelfThickness' || key === 'cubbyShelfThickness' || key === 'bandingThickness') return 'drawer-step-materials';
+  if (/^(pull|hardware|profile)/.test(key)) return 'drawer-step-look';
   if (/^(footHeight|casterHeight|kick|baseboard|mountHeight|cleatHeight)/.test(key)) return 'drawer-step-base';
   if (/^(bookcase|run|desk|blind|outlet|counter)/.test(key)) return 'drawer-step-builtins';
   if (/^(insertThickness|marker|tool)/.test(key)) return 'drawer-step-inside';
@@ -319,8 +320,22 @@ const DESK_LAYOUT_OPTIONS = [
   { value: 'both', label: 'Unit at each end' },
   { value: 'left', label: 'Left only' },
   { value: 'right', label: 'Right only' },
-  { value: 'none', label: 'None' },
 ] as const;
+
+/** What the design is: picked once at the top of the settings, and each shows only its own settings. */
+type BuildKind = 'single' | 'run' | 'desk' | 'table' | 'blind';
+const BUILD_KINDS: { value: BuildKind; label: string; hint: string }[] = [
+  { value: 'single', label: 'Cabinet', hint: 'One cabinet: drawers, doors or cubbies, with a countertop or a bookcase on top if you like.' },
+  { value: 'run', label: 'Wall run', hint: 'Copies of this cabinet along a wall, with desk gaps and fillers, under one countertop — uppers over them if you like.' },
+  { value: 'desk', label: 'Desk on units', hint: 'A desk top on one unit at each end, or one unit and legs; the units are sized to fit under it.' },
+  { value: 'table', label: 'Top on legs', hint: 'Just a top, no cabinets: on side panels or steel C- or T-frame legs, straight or round a corner.' },
+  { value: 'blind', label: 'Blind corner', hint: 'A base cabinet whose case runs on into a corner, behind the next cabinet, so the corner isn’t wasted.' },
+];
+const buildKindOf = (form: FormState): BuildKind =>
+  form.blind ? 'blind' : form.desk ? (form.deskLayout === 'none' ? 'table' : 'desk') : form.run?.enabled ? 'run' : 'single';
+const BUILD_SECTION_TITLES: Record<BuildKind, string> = {
+  single: 'Countertop & bookcase', run: 'Wall run', desk: 'Desk', table: 'Top & supports', blind: 'Blind corner',
+};
 
 const TABLE_SHAPE_OPTIONS = [
   { value: 'straight', label: 'Straight' },
@@ -353,10 +368,6 @@ const COUNTER_MATERIAL_OPTIONS = [
   { value: 'butcher', label: 'Butcher block' },
 ] as const;
 
-const COUNTER_LAYER_OPTIONS = [
-  { value: '1', label: 'Single' },
-  { value: '2', label: 'Double thickness' },
-] as const;
 
 /**
  * Why a single cabinet's own countertop can't be used with these settings (undefined when it can):
@@ -580,6 +591,14 @@ function toConfig(form: FormState): { config: DrawerConfig | null; fieldErrors: 
   const marker = usesMarkers
     ? { kind: 'markers' as const, diameter: num('markerDiameter'), length: num('markerLength'), spacing: num('markerSpacing', { allowZero: true }) }
     : null;
+  /** The countertop settings (the cabinet's, or a wall run's with no uppers). */
+  const counter = () => ({
+    material: form.counterMaterial,
+    thickness: form.counterMaterial === 'butcher' ? num('counterThickness') : 1.5,
+    layers: form.counterLayers,
+    overhangFront: num('counterOverhangFront', { allowZero: true }),
+    overhangSides: num('counterOverhangSides', { allowZero: true }),
+  });
   const config: DrawerConfig = {
     units: form.units,
     thickness,
@@ -635,15 +654,7 @@ function toConfig(form: FormState): { config: DrawerConfig | null; fieldErrors: 
     edgeBanding: form.edgeBanding,
     pocketCase: form.pocketCase,
     ...(form.boxJoinery === 'pocket' ? { boxJoinery: 'pocket' as const } : {}),
-    ...(form.countertop && !countertopBlocker(form) ? {
-      countertop: {
-        material: form.counterMaterial,
-        thickness: form.counterMaterial === 'butcher' ? num('counterThickness') : 1.5,
-        layers: form.counterLayers,
-        overhangFront: num('counterOverhangFront', { allowZero: true }),
-        overhangSides: num('counterOverhangSides', { allowZero: true }),
-      },
-    } : {}),
+    ...(form.countertop && !countertopBlocker(form) ? { countertop: counter() } : {}),
     scribe: num('scribe', { allowZero: true }),
     bandingThickness: parseLength(form.bandingThickness, form.units) ?? 0.02,
     openSlots: form.insertKinds.slice(0, form.drawers).includes('cubby') ? form.insertKinds.slice(0, form.drawers).map(k => k === 'cubby') : undefined,
@@ -678,11 +689,15 @@ function toConfig(form: FormState): { config: DrawerConfig | null; fieldErrors: 
     cleatHeight: form.mount === 'wall' ? num('cleatHeight') : 3,
     finish: { front: form.finishFront, case: form.finishCase, ...(form.finishTop ? { top: form.finishTop } : {}) },
     bookcase: bookcaseFromFields(form.bookcase, (key, opts) => num(`bookcase.${key}`, opts)),
-    run: runFromFields(form.run, (raw, key) => {
-      const value = parseLength(raw.trim(), form.units);
-      if (value === null || value <= 0) fieldErrors[key as FieldKey] = form.units === 'mm' ? 'Enter millimeters, e.g. 1220' : 'Enter inches, e.g. 48';
-      return value ?? 0;
-    }),
+    run: (() => {
+      const run = runFromFields(form.run, (raw, key) => {
+        const value = parseLength(raw.trim(), form.units);
+        if (value === null || value <= 0) fieldErrors[key as FieldKey] = form.units === 'mm' ? 'Enter millimeters, e.g. 1220' : 'Enter inches, e.g. 48';
+        return value ?? 0;
+      });
+      // With no uppers the run's countertop is the cabinet's countertop settings.
+      return run?.enabled && !form.bookcase?.enabled ? { ...run, countertop: counter() } : run;
+    })(),
   };
   if (Object.keys(fieldErrors).length > 0) return { config: null, fieldErrors };
   return { config, fieldErrors };
@@ -823,10 +838,12 @@ export default function DrawerBuilder() {
   useWorkbenchTop(layoutRef);
   // A field that can't be read flags its step, so it's easy to find in a long column.
   const fieldErrorKeys = Object.keys(fieldErrors).join('|');
+  const kindTitle = BUILD_SECTION_TITLES[buildKindOf(form)];
   const steps = useMemo(() => DRAWER_STEPS.map(step => {
     const count = fieldErrorKeys ? fieldErrorKeys.split('|').filter(k => stepOfField(k) === step.id).length : 0;
-    return count ? { ...step, badge: `${count} to fix` } : step;
-  }), [fieldErrorKeys]);
+    const named = step.id === 'drawer-step-builtins' ? { ...step, label: kindTitle } : step;
+    return count ? { ...named, badge: `${count} to fix` } : named;
+  }), [fieldErrorKeys, kindTitle]);
 
   // The settings and the 3D view point at each other: hovering or editing a setting lights up
   // its part, and clicking a part jumps to its settings.
@@ -1450,28 +1467,90 @@ export default function DrawerBuilder() {
   // Options that rule each other out: the one that can't be turned on is greyed out with the
   // reason in a tooltip, rather than turned on and then reported as an error.
   const notFloor = form.mount === 'wall' ? 'hangs on the wall' : form.mount === 'under-desk' ? 'stands under an existing desk' : null;
-  const blockers: { bookcase?: string; run?: string; desk?: string; blind?: string; countertop?: string } = {
+  // What the build-kind choice doesn't already rule out: a bookcase needs a floor-standing cabinet off casters.
+  const blockers: { bookcase?: string; countertop?: string } = {
     countertop: countertopBlocker(form),
-    bookcase: form.blind ? 'A blind corner cabinet is built on its own. Turn off “Run the case on into a corner” to add a bookcase — or build it in a wall run, where the uppers go over it.'
-      : form.desk ? 'A bookcase sits on a single cabinet, not a desk. Turn off the desk top to add one.'
-        : notFloor ? `A bookcase needs a floor-standing cabinet, and this one ${notFloor}. Set the mounting to the floor.`
-          : form.base === 'casters' ? 'A bookcase on a cabinet on casters would tip. Use feet, a toe kick or a plinth.' : undefined,
-    run: form.blind ? 'A blind corner cabinet is built on its own. Turn it off — in a wall run, use Turn a corner → Blind cabinet instead.'
-      : form.desk ? 'A wall run has its own desk gaps, so it replaces the desk top. Turn the desk top off to build a run.'
-        : notFloor ? `A wall run is built of floor-standing cabinets, and this one ${notFloor}. Set the mounting to the floor.`
-          : form.base === 'casters' ? 'Built-ins don’t go on casters. Use a toe kick, a plinth or leveling feet.' : undefined,
-    desk: form.blind ? 'A blind corner cabinet is built on its own. Turn off “Run the case on into a corner” to use a desk top.'
-      : form.run?.enabled ? 'The wall run’s desk gaps do this job. Turn the wall run off to use a desk top instead.'
-        : form.bookcase?.enabled ? 'A desk top and a bookcase don’t go on the same unit. Turn off the bookcase to use a desk top.'
-          : notFloor ? `A desk top needs floor-standing units, and this one ${notFloor}. Set the mounting to the floor.` : undefined,
-    blind: form.desk ? 'A blind corner cabinet is built on its own. Turn off the desk top first.'
-      : form.run?.enabled ? 'In a wall run, make the corner blind with Turn a corner → Corner square: Blind cabinet. Turn the wall run off to build one on its own.'
-        : form.bookcase?.enabled ? 'A blind corner cabinet is built on its own. Turn off the bookcase first — or build it in a wall run, where the uppers go over it.'
-          : notFloor ? `A blind corner cabinet stands on the floor, and this one ${notFloor}. Set the mounting to the floor.` : undefined,
+    bookcase: notFloor ? `A bookcase needs a floor-standing cabinet, and this one ${notFloor}. Set the mounting to the floor.`
+      : form.base === 'casters' ? 'A bookcase on a cabinet on casters would tip. Use feet, a toe kick or a plinth.' : undefined,
   };
 
   /** Just a top on panels or legs: the cabinet's own settings don't apply, so only the top's show. */
   const tableOnly = form.desk && form.deskLayout === 'none';
+  // Shelf joinery and plywood for open cubbies and door openings: shop details, under Materials.
+  const hasCubby = form.insertKinds.slice(0, form.drawers).includes('cubby');
+  const hasDoorFloor = !!plan?.drawers.some(d => d.door && d.shelfY !== null);
+  const hasDoorShelves = form.insertKinds.slice(0, form.drawers).some((k, i) => k === 'door' && (form.doorInside[i] ?? 'shelves') === 'shelves');
+
+  const buildKind = buildKindOf(form);
+  /** Switches what the design is, turning off what doesn't go with it and fixing what it needs. */
+  const setBuildKind = (kind: BuildKind) => {
+    if (kind === buildKind) return;
+    const patch: Partial<FormState> = { blind: false, desk: false, run: { ...form.run, enabled: kind === 'run' } };
+    // Everything but a single cabinet stands on the floor.
+    if (kind !== 'single' && form.mount !== 'floor') patch.mount = 'floor';
+    if (kind === 'run' && form.base === 'casters') patch.base = 'kick';
+    if (kind === 'run' && form.bookcase?.enabled && form.bookcase.seat !== 'countertop') patch.bookcase = { ...form.bookcase, seat: 'countertop' };
+    if (kind === 'desk' || kind === 'table') {
+      patch.desk = true;
+      patch.deskLayout = kind === 'table' ? 'none' : form.deskLayout === 'none' ? 'both' : form.deskLayout;
+      // Wide enough for its units and 24″ to sit in, so it doesn't open with an error.
+      const unitW = parseLength(form.width, form.units);
+      const deskW = parseLength(form.deskWidth, form.units);
+      if (kind === 'desk' && unitW !== null && deskW !== null) {
+        const n = patch.deskLayout === 'both' ? 2 : 1;
+        const need = n * unitW + 24 + (n === 1 ? 3 : 0);
+        if (deskW < need) patch.deskWidth = lengthToField(Math.ceil(need), form.units);
+      }
+    }
+    if (kind === 'blind') {
+      patch.blind = true;
+      if (form.base !== 'kick') patch.base = 'kick';
+    }
+    // A bookcase goes on a single cabinet or over a run only.
+    if ((kind === 'desk' || kind === 'table' || kind === 'blind') && form.bookcase?.enabled) patch.bookcase = { ...form.bookcase, enabled: false };
+    setFocusState(null);
+    update(patch);
+  };
+  // The one Countertop group: the cabinet's (or a run's with no uppers), or the one under the uppers.
+  const bk = form.bookcase;
+  const counterOnBookcase = !!bk?.enabled;
+  const counterValue: CountertopValue = counterOnBookcase
+    ? { material: bk.counterMaterial, layers: bk.counterLayers, thickness: bk.counterThickness, overhangFront: bk.overhangFront, overhangSides: bk.overhangSides }
+    : { material: form.counterMaterial, layers: form.counterLayers, thickness: form.counterThickness, overhangFront: form.counterOverhangFront, overhangSides: form.counterOverhangSides };
+  const counterErrors = counterOnBookcase
+    ? { thickness: fieldErrors['bookcase.counterThickness' as FieldKey], overhangFront: fieldErrors['bookcase.overhangFront' as FieldKey], overhangSides: fieldErrors['bookcase.overhangSides' as FieldKey] }
+    : { thickness: fieldErrors.counterThickness, overhangFront: fieldErrors.counterOverhangFront, overhangSides: fieldErrors.counterOverhangSides };
+  const setCounter = (c: Partial<CountertopValue>) => {
+    if (counterOnBookcase) {
+      update({ bookcase: { ...bk, ...(c.material ? { counterMaterial: c.material } : {}), ...(c.layers ? { counterLayers: c.layers } : {}),
+        ...(c.thickness !== undefined ? { counterThickness: c.thickness } : {}), ...(c.overhangFront !== undefined ? { overhangFront: c.overhangFront } : {}),
+        ...(c.overhangSides !== undefined ? { overhangSides: c.overhangSides } : {}) } });
+    } else {
+      update({ ...(c.material ? { counterMaterial: c.material } : {}), ...(c.layers ? { counterLayers: c.layers } : {}),
+        ...(c.thickness !== undefined ? { counterThickness: c.thickness } : {}), ...(c.overhangFront !== undefined ? { counterOverhangFront: c.overhangFront } : {}),
+        ...(c.overhangSides !== undefined ? { counterOverhangSides: c.overhangSides } : {}) });
+    }
+  };
+  // A run always has a countertop; a single cabinet's is optional, and its bookcase can stand on the case instead.
+  const counterToggle = buildKind === 'run' ? undefined : counterOnBookcase
+    ? { label: 'Countertop under the bookcase', checked: bk.seat === 'countertop', hint: 'Off, the bookcase stands straight on the case.', onChange: (on: boolean) => update({ bookcase: { ...bk, seat: on ? 'countertop' : 'stacked' } }) }
+    : { label: 'Put a countertop on the cabinet', checked: form.countertop, disabledReason: blockers.countertop,
+      hint: 'A work surface on top. Under it the case gets a front and a back stretcher instead of a full top panel — less plywood, and the countertop fastens up through them.',
+      onChange: (countertop: boolean) => update({ countertop }) };
+  // Turning the bookcase on or off carries the countertop settings across, so they don't jump.
+  const updateBookcase = (patch: Partial<NonNullable<FormState['bookcase']>>) => {
+    if (patch.enabled === true && !bk.enabled) {
+      Object.assign(patch, { counterMaterial: form.counterMaterial, counterLayers: form.counterLayers, counterThickness: form.counterThickness,
+        overhangFront: form.counterOverhangFront, overhangSides: form.counterOverhangSides,
+        ...(buildKind === 'run' || form.countertop ? { seat: 'countertop' as const } : {}) });
+    }
+    if (patch.enabled === false && bk.enabled) {
+      update({ bookcase: { ...bk, ...patch }, counterMaterial: bk.counterMaterial, counterLayers: bk.counterLayers, counterThickness: bk.counterThickness,
+        counterOverhangFront: bk.overhangFront, counterOverhangSides: bk.overhangSides, ...(buildKind === 'single' ? { countertop: bk.seat === 'countertop' } : {}) });
+      return;
+    }
+    update({ bookcase: { ...bk, ...patch } });
+  };
   // The top's finish: painted, or a clear-finished wood. Under Fronts & finish, or for a
   // top with no units, under Top & supports.
   const tableButcher = tableOnly && form.deskTopMaterial === 'butcher';
@@ -1509,18 +1588,9 @@ export default function DrawerBuilder() {
   const deskFieldset = (
     <fieldset className="shelf-group" data-tour="fs-desk" data-part="desk">
       <legend>{tableOnly ? 'Top' : 'Desk'}</legend>
-      {!tableOnly && (
-        <Toggle
-          disabledReason={form.desk ? undefined : blockers.desk}
-          label="Put the units under a desk top"
-          checked={form.desk}
-          hint="Like a desk on two ALEX units: a plywood top on one unit at each end, or one unit at one end. The units are sized to fit under it. Or no units at all: just the top, on side panels or legs."
-          onChange={desk => update({ desk })}
-        />
-      )}
       {form.desk && (
         <>
-          <SegmentedControl label="Units under it" value={form.deskLayout} options={DESK_LAYOUT_OPTIONS} onChange={deskLayout => update({ deskLayout })} />
+          {!tableOnly && <SegmentedControl label="Units under it" value={form.deskLayout} options={DESK_LAYOUT_OPTIONS} onChange={deskLayout => update({ deskLayout })} />}
           {(form.deskLayout === 'left' || form.deskLayout === 'right') && (
             <div className="shelf-height-mode">
               <SegmentedControl label={`${form.deskLayout === 'left' ? 'Right' : 'Left'} end`} value={form.deskOpenEnd ?? 'legs'} options={DESK_OPEN_END_OPTIONS} onChange={deskOpenEnd => update({ deskOpenEnd })} />
@@ -1990,13 +2060,21 @@ export default function DrawerBuilder() {
             />
           )}
           <div className="wb-inspector-all" hidden={!!shownFocus}>
+          <fieldset className="shelf-group is-titled drawer-build-kind" data-tour="fs-kind">
+            <legend>What are you building?</legend>
+            <div className="shelf-chips" role="group" aria-label="What are you building?">
+              {BUILD_KINDS.map(k => (
+                <button key={k.value} type="button" className="shelf-chip" aria-pressed={buildKind === k.value} onClick={() => setBuildKind(k.value)}>{k.label}</button>
+              ))}
+            </div>
+            <small>{BUILD_KINDS.find(k => k.value === buildKind)?.hint}</small>
+          </fieldset>
           {chips.length > 0 && (
             <p className="drawer-pick-hint">Click a cabinet in the view, or one of the buttons over it, to edit just that cabinet.</p>
           )}
 
           {tableOnly && (
             <InspectorSection id="drawer-step-size" title="Top &amp; supports" open={!closedSteps.includes('drawer-step-size')} onToggle={() => toggleStep('drawer-step-size')}>
-              {unitsFieldset}
               {deskFieldset}
               <fieldset className="shelf-group" data-part="desk">
                 <legend>Finish</legend>
@@ -2006,8 +2084,6 @@ export default function DrawerBuilder() {
           )}
           {!tableOnly && (
           <InspectorSection id="drawer-step-size" title="Size &amp; layout" open={!closedSteps.includes('drawer-step-size')} onToggle={() => toggleStep('drawer-step-size')}>
-          {unitsFieldset}
-
           <fieldset className="shelf-group" data-tour="fs-size" data-part="case">
             <legend>Size</legend>
             <div className="shelf-field-grid">
@@ -2239,65 +2315,11 @@ export default function DrawerBuilder() {
               ))}
               <small>A door can go over any opening — under a drawer, kitchen-style, or a whole column. Open cubbies get a fixed shelf for a floor.</small>
             </div>
-            {form.insertKinds.slice(0, form.drawers).includes('cubby') && (
-              <div className="shelf-height-mode">
-                <span className="form-field-label">Cubby shelves</span>
-                <SegmentedControl label="Cubby shelves" value={form.cubbyShelfJoinery ?? 'butt'} options={CUBBY_SHELF_OPTIONS}
-                  onChange={cubbyShelfJoinery => update({ cubbyShelfJoinery })} />
-                <small>{form.cubbyShelfJoinery === 'dado'
-                  ? 'The floor under each open cubby sits in dados in the sides and partitions — stronger, and it sets itself level.'
-                  : 'The floor under each open cubby is glued and screwed through the sides and partitions — no dados to cut.'} (None at the bottom, where the case bottom is the floor.)</small>
-                <LengthField unit={units} label="Cubby shelf plywood" value={form.cubbyShelfThickness ?? ''} error={fieldErrors.cubbyShelfThickness}
-                  placeholder={`Same as the case${config ? ` (${fmt(config.thickness)})` : ''}`}
-                  hint={`Blank matches the case${form.cubbyShelfJoinery === 'dado' ? '; the dados are cut to this width' : ''}.`}
-                  onChange={cubbyShelfThickness => update({ cubbyShelfThickness })} />
-              </div>
-            )}
-            {plan?.drawers.some(d => d.door && d.shelfY !== null) && (
-              <div className="shelf-height-mode">
-                <span className="form-field-label">Fixed shelf under doors</span>
-                <SegmentedControl label="Fixed shelf under doors" value={form.doorFloorJoinery ?? 'butt'} options={CUBBY_SHELF_OPTIONS}
-                  onChange={doorFloorJoinery => update({ doorFloorJoinery })} />
-                <small>{form.doorFloorJoinery === 'dado'
-                  ? 'The floor of each door opening above another position sits in dados in the sides and partitions.'
-                  : 'The floor of each door opening above another position is glued and screwed through the sides and partitions.'}</small>
-              </div>
-            )}
-            {form.insertKinds.slice(0, form.drawers).some((k, i) => k === 'door' && (form.doorInside[i] ?? 'shelves') === 'shelves') && (
-              <div className="shelf-height-mode">
-                <span className="form-field-label">Shelves behind doors</span>
-                <SegmentedControl label="Shelves behind doors" value={form.doorShelfJoinery ?? 'pins'} options={DOOR_SHELF_OPTIONS}
-                  onChange={doorShelfJoinery => update({ doorShelfJoinery })} />
-                <small>{(form.doorShelfJoinery ?? 'pins') === 'pins'
-                  ? 'Loose on shelf pins, so you can move them; the CNC files drill the holes.'
-                  : form.doorShelfJoinery === 'dado'
-                    ? 'Fixed in dados in the sides and partitions — they stiffen the case and set themselves level.'
-                    : 'Fixed, glued and screwed through the sides and partitions — no dados or pin holes to cut.'}</small>
-                <LengthField unit={units} label="Door shelf plywood" value={form.doorShelfThickness ?? ''} error={fieldErrors.doorShelfThickness}
-                  placeholder={`Same as the case${config ? ` (${fmt(config.thickness)})` : ''}`}
-                  hint={`Thicker shelves sag less under heavy things${(form.doorShelfJoinery ?? 'pins') === 'dado' ? '; the dados are cut to this width' : ''}. Blank matches the case.`}
-                  onChange={doorShelfThickness => update({ doorShelfThickness })} />
-              </div>
-            )}
             <span className="shelf-source-actions">
               <Button variant="ghost" onClick={shallowTopDrawer} disabled={!plan || (form.columns > 1 ? form.columnDrawers.some(n => n < 2) : form.drawers < 2)}>
                 Shallow top drawer{form.columns > 1 ? 's' : ''} (pencil tray)
               </Button>
             </span>
-            <label className="form-field">
-              <span className="form-field-label">What goes in them (for the load check)</span>
-              <select value={form.load} onChange={e => update({ load: e.target.value as FormState['load'] })}>
-                {(Object.keys(DRAWER_LOADS) as (keyof typeof DRAWER_LOADS)[]).map(key => (
-                  <option key={key} value={key}>{DRAWER_LOADS[key].label}</option>
-                ))}
-              </select>
-              {plan && plan.loads.length > 0 && (
-                <small>
-                  Full, a drawer holds about {loadRange(plan.loads.map(l => l.pounds))} lb — slides are rated {spec.capacityLb} lb a pair.
-                  {' '}Bottoms sag {plan.loads.every(l => !l.sags) ? `at most ${Math.max(...plan.loads.map(l => l.sag)).toFixed(3)}″ — fine` : 'too much in some drawers (see below)'}.
-                </small>
-              )}
-            </label>
           </fieldset>
           </InspectorSection>
           )}
@@ -2414,24 +2436,6 @@ export default function DrawerBuilder() {
             <p className="shelf-group-note">For the 3D view and build guide; the cost estimate counts paint or clear finish either way.</p>
           </fieldset>
 
-          <fieldset className="shelf-group" data-tour="fs-edges">
-            <legend>Edges</legend>
-            <Toggle
-              label="Edge banding"
-              checked={form.edgeBanding}
-              hint="Bands the case front edges and the straight edges of each drawer front; parts are cut smaller so they finish at size. Sand and finish the pull notch instead."
-              onChange={edgeBanding => update({ edgeBanding })}
-            />
-            {form.edgeBanding && (
-              <div className="shelf-chips" role="group" aria-label="Edge banding thickness">
-                {BANDING_PRESETS.map(p => (
-                  <button key={p.value} type="button" className="shelf-chip" aria-pressed={form.bandingThickness === p.value} onClick={() => update({ bandingThickness: p.value })}>
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </fieldset>
           </InspectorSection>
           )}
 
@@ -2511,82 +2515,23 @@ export default function DrawerBuilder() {
           )}
 
           {!tableOnly && (
-          <InspectorSection id="drawer-step-builtins" title="Built-ins" open={!closedSteps.includes('drawer-step-builtins')} onToggle={() => toggleStep('drawer-step-builtins')}>
+          <InspectorSection id="drawer-step-builtins" title={BUILD_SECTION_TITLES[buildKind]} open={!closedSteps.includes('drawer-step-builtins')} onToggle={() => toggleStep('drawer-step-builtins')}>
+          {buildKind === 'run' && (
           <DrawerRunFields
             value={form.run}
             units={units}
             errors={Object.fromEntries(Object.entries(fieldErrors).filter(([k]) => k.startsWith('run.')).map(([k, v]) => [k.slice(4), v]))}
             plan={plan}
             fmt={fmt}
-            cabinetWidth={form.width}
             openJointsAvailable={!!form.bookcase?.enabled && !!form.bookcase.openSpace && !form.bookcase.floating}
-            designPositions={form.insertKinds.slice(0, form.drawers).map(k => (k === 'door' ? 'door' : k === 'cubby' ? 'open' : 'drawer'))}
-            conflict={form.run?.enabled ? undefined : blockers.run}
             onChange={patch => update({ run: { ...form.run, ...patch } })}
+            onEdit={key => setFocus(key)}
           />
-
-          <DrawerBookcaseFields
-            inRun={!!form.run?.enabled}
-            blockedReason={form.bookcase?.enabled ? undefined : blockers.bookcase}
-            value={form.bookcase}
-            units={units}
-            errors={Object.fromEntries(Object.entries(fieldErrors).filter(([k]) => k.startsWith('bookcase.')).map(([k, v]) => [k.slice(9), v]))}
-            plan={plan}
-            fmt={fmt}
-            onChange={patch => update({ bookcase: { ...form.bookcase, ...patch } })}
-          />
-
-          <fieldset className="shelf-group" data-tour="fs-countertop" data-part="countertop" id="drawer-countertop">
-            <legend>Countertop</legend>
-            <Toggle
-              disabledReason={blockers.countertop}
-              label="Put a countertop on the cabinet"
-              checked={form.countertop && !blockers.countertop}
-              hint="A work surface on top. Under it the case gets a front and a back stretcher instead of a full top panel — less plywood, and the countertop fastens up through them."
-              onChange={countertop => update({ countertop })}
-            />
-            {form.countertop && !blockers.countertop && (
-              <>
-                <SegmentedControl label="Countertop" value={form.counterMaterial} options={COUNTER_MATERIAL_OPTIONS} onChange={counterMaterial => update({ counterMaterial })} />
-                <div className="shelf-field-grid">
-                  {form.counterMaterial === 'plywood'
-                    ? <SegmentedControl label="Thickness" value={String(form.counterLayers) as '1' | '2'} options={COUNTER_LAYER_OPTIONS} onChange={v => update({ counterLayers: v === '2' ? 2 : 1 })} />
-                    : <LengthField unit={units} label="Top thickness" value={form.counterThickness} error={fieldErrors.counterThickness} hint="1 1/2″ is common." onChange={counterThickness => update({ counterThickness })} />}
-                  <LengthField unit={units} label="Front overhang" value={form.counterOverhangFront} error={fieldErrors.counterOverhangFront} hint="Past the drawer fronts." onChange={counterOverhangFront => update({ counterOverhangFront })} />
-                  <LengthField unit={units} label="End overhang" value={form.counterOverhangSides} error={fieldErrors.counterOverhangSides} hint="Only over the ends that show (Base → exposed ends)." onChange={counterOverhangSides => update({ counterOverhangSides })} />
-                </div>
-                {plan?.countertop && (
-                  <p className="shelf-group-note">
-                    {fmt(plan.countertop.x1 - plan.countertop.x0)} × {fmt(plan.countertop.z1 - plan.countertop.z0)} × {fmt(plan.countertop.y1 - plan.countertop.y0)}, on the {fmt(plan.overallHeight)} cabinet: the surface is {fmt(plan.countertop.y1)} off the floor.
-                    {plan.topStretchers ? ` Two ${fmt(plan.topStretchers.width)} stretchers replace the top panel.` : ''}
-                  </p>
-                )}
-              </>
-            )}
-          </fieldset>
-
-          {deskFieldset}
-
-          <fieldset className="shelf-group" data-tour="fs-power">
-            <legend>Power and cords</legend>
-            <Toggle label="Outlet cutout in the back" checked={form.outlet}
-              hint="A cutout in the cabinet back where a wall outlet lands, so you can plug in behind it (and in every copy in a wall run)."
-              onChange={outlet => update({ outlet })} />
-            {form.outlet && (
-              <LengthField unit={units} label="Outlet height" value={form.outletHeight} error={fieldErrors.outletHeight}
-                hint="Floor to the outlet’s centre; standard outlets sit about 12–16″ up." onChange={outletHeight => update({ outletHeight })} />
-            )}
-          </fieldset>
-
+          )}
+          {buildKind === 'desk' && deskFieldset}
+          {buildKind === 'blind' && (
           <fieldset className="shelf-group" data-tour="fs-blind" data-part="blind">
             <legend>Blind corner</legend>
-            <Toggle
-              disabledReason={form.blind ? undefined : blockers.blind}
-              label="Run the case on into a corner"
-              checked={form.blind}
-              hint="A blind corner base cabinet: the case carries on past the doors and drawers, behind the next run’s cabinet, so the corner isn’t wasted. Drawers on the blind side hang from a short slide panel and the door below opens straight into the corner."
-              onChange={blind => update({ blind, ...(blind && form.base !== 'kick' ? { base: 'kick' as const } : {}) })}
-            />
             {form.blind && (
               <>
                 <div className="shelf-field-grid">
@@ -2597,6 +2542,48 @@ export default function DrawerBuilder() {
                 </div>
                 <small>Butt the next cabinet against the blind panel with a filler of about {fmt(3)} so this cabinet’s door and drawers clear its pulls.</small>
               </>
+            )}
+          </fieldset>
+          )}
+          {(buildKind === 'single' || buildKind === 'run') && (
+            <DrawerCountertopFields
+              value={counterValue}
+              units={units}
+              errors={counterErrors}
+              onChange={setCounter}
+              toggle={counterToggle}
+              note={!form.bookcase?.enabled && (
+                <>
+                {plan?.countertop && (
+                  <p className="shelf-group-note">
+                    {fmt(plan.countertop.x1 - plan.countertop.x0)} × {fmt(plan.countertop.z1 - plan.countertop.z0)} × {fmt(plan.countertop.y1 - plan.countertop.y0)}, on the {fmt(plan.overallHeight)} cabinet: the surface is {fmt(plan.countertop.y1)} off the floor.
+                    {plan.topStretchers ? ` Two ${fmt(plan.topStretchers.width)} stretchers replace the top panel.` : ''}
+                  </p>
+                )}
+                </>
+              )}
+            />
+          )}
+          {(buildKind === 'single' || buildKind === 'run') && (
+          <DrawerBookcaseFields
+            inRun={!!form.run?.enabled}
+            blockedReason={form.bookcase?.enabled ? undefined : blockers.bookcase}
+            value={form.bookcase}
+            units={units}
+            errors={Object.fromEntries(Object.entries(fieldErrors).filter(([k]) => k.startsWith('bookcase.')).map(([k, v]) => [k.slice(9), v]))}
+            plan={plan}
+            fmt={fmt}
+            onChange={updateBookcase}
+          />
+          )}
+          <fieldset className="shelf-group is-titled" data-tour="fs-power">
+            <legend>Power and cords</legend>
+            <Toggle label="Outlet cutout in the back" checked={form.outlet}
+              hint="A cutout in the cabinet back where a wall outlet lands, so you can plug in behind it (and in every copy in a wall run)."
+              onChange={outlet => update({ outlet })} />
+            {form.outlet && (
+              <LengthField unit={units} label="Outlet height" value={form.outletHeight} error={fieldErrors.outletHeight}
+                hint="Floor to the outlet’s centre; standard outlets sit about 12–16″ up." onChange={outletHeight => update({ outletHeight })} />
             )}
           </fieldset>
           </InspectorSection>
@@ -2752,11 +2739,27 @@ export default function DrawerBuilder() {
                 ))}
               </div>
             )}
+            <label className="form-field">
+              <span className="form-field-label">What goes in them (for the load check)</span>
+              <select value={form.load} onChange={e => update({ load: e.target.value as FormState['load'] })}>
+                {(Object.keys(DRAWER_LOADS) as (keyof typeof DRAWER_LOADS)[]).map(key => (
+                  <option key={key} value={key}>{DRAWER_LOADS[key].label}</option>
+                ))}
+              </select>
+              {plan && plan.loads.length > 0 && (
+                <small>
+                  Full, a drawer holds about {loadRange(plan.loads.map(l => l.pounds))} lb — slides are rated {spec.capacityLb} lb a pair.
+                  {' '}Bottoms sag {plan.loads.every(l => !l.sags) ? `at most ${Math.max(...plan.loads.map(l => l.sag)).toFixed(3)}″ — fine` : 'too much in some drawers (see below)'}.
+                </small>
+              )}
+            </label>
           </fieldset>
           </InspectorSection>
           )}
 
           <InspectorSection id="drawer-step-materials" title="Materials" open={!closedSteps.includes('drawer-step-materials')} onToggle={() => toggleStep('drawer-step-materials')}>
+          {unitsFieldset}
+
           <fieldset className="shelf-group" data-tour="fs-material">
             <legend>Material</legend>
             <ThicknessSelect
@@ -2811,12 +2814,80 @@ export default function DrawerBuilder() {
               onChange={scribe => update({ scribe })}
             />
           </fieldset>
+
+          {!tableOnly && (hasCubby || hasDoorFloor || hasDoorShelves) && (
+          <fieldset className="shelf-group is-titled" data-tour="fs-shelves">
+            <legend>Shelves</legend>
+            {hasCubby && (
+              <div className="shelf-height-mode">
+                <span className="form-field-label">Cubby shelves</span>
+                <SegmentedControl label="Cubby shelves" value={form.cubbyShelfJoinery ?? 'butt'} options={CUBBY_SHELF_OPTIONS}
+                  onChange={cubbyShelfJoinery => update({ cubbyShelfJoinery })} />
+                <small>{form.cubbyShelfJoinery === 'dado'
+                  ? 'The floor under each open cubby sits in dados in the sides and partitions — stronger, and it sets itself level.'
+                  : 'The floor under each open cubby is glued and screwed through the sides and partitions — no dados to cut.'} (None at the bottom, where the case bottom is the floor.)</small>
+                <LengthField unit={units} label="Cubby shelf plywood" value={form.cubbyShelfThickness ?? ''} error={fieldErrors.cubbyShelfThickness}
+                  placeholder={`Same as the case${config ? ` (${fmt(config.thickness)})` : ''}`}
+                  hint={`Blank matches the case${form.cubbyShelfJoinery === 'dado' ? '; the dados are cut to this width' : ''}.`}
+                  onChange={cubbyShelfThickness => update({ cubbyShelfThickness })} />
+              </div>
+            )}
+            {hasDoorFloor && (
+              <div className="shelf-height-mode">
+                <span className="form-field-label">Fixed shelf under doors</span>
+                <SegmentedControl label="Fixed shelf under doors" value={form.doorFloorJoinery ?? 'butt'} options={CUBBY_SHELF_OPTIONS}
+                  onChange={doorFloorJoinery => update({ doorFloorJoinery })} />
+                <small>{form.doorFloorJoinery === 'dado'
+                  ? 'The floor of each door opening above another position sits in dados in the sides and partitions.'
+                  : 'The floor of each door opening above another position is glued and screwed through the sides and partitions.'}</small>
+              </div>
+            )}
+            {hasDoorShelves && (
+              <div className="shelf-height-mode">
+                <span className="form-field-label">Shelves behind doors</span>
+                <SegmentedControl label="Shelves behind doors" value={form.doorShelfJoinery ?? 'pins'} options={DOOR_SHELF_OPTIONS}
+                  onChange={doorShelfJoinery => update({ doorShelfJoinery })} />
+                <small>{(form.doorShelfJoinery ?? 'pins') === 'pins'
+                  ? 'Loose on shelf pins, so you can move them; the CNC files drill the holes.'
+                  : form.doorShelfJoinery === 'dado'
+                    ? 'Fixed in dados in the sides and partitions — they stiffen the case and set themselves level.'
+                    : 'Fixed, glued and screwed through the sides and partitions — no dados or pin holes to cut.'}</small>
+                <LengthField unit={units} label="Door shelf plywood" value={form.doorShelfThickness ?? ''} error={fieldErrors.doorShelfThickness}
+                  placeholder={`Same as the case${config ? ` (${fmt(config.thickness)})` : ''}`}
+                  hint={`Thicker shelves sag less under heavy things${(form.doorShelfJoinery ?? 'pins') === 'dado' ? '; the dados are cut to this width' : ''}. Blank matches the case.`}
+                  onChange={doorShelfThickness => update({ doorShelfThickness })} />
+              </div>
+            )}
+          </fieldset>
+          )}
+
+          {!tableOnly && (
+          <fieldset className="shelf-group" data-tour="fs-edges">
+            <legend>Edges</legend>
+            <Toggle
+              label="Edge banding"
+              checked={form.edgeBanding}
+              hint="Bands the case front edges and the straight edges of each drawer front; parts are cut smaller so they finish at size. Sand and finish the pull notch instead."
+              onChange={edgeBanding => update({ edgeBanding })}
+            />
+            {form.edgeBanding && (
+              <div className="shelf-chips" role="group" aria-label="Edge banding thickness">
+                {BANDING_PRESETS.map(p => (
+                  <button key={p.value} type="button" className="shelf-chip" aria-pressed={form.bandingThickness === p.value} onClick={() => update({ bandingThickness: p.value })}>
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </fieldset>
+          )}
           </InspectorSection>
           </div>
         </section>
 
           <footer className="wb-status">
-            <span>Units: {units === 'mm' ? 'mm' : 'in'}</span>
+            <button type="button" className="wb-status-units" onClick={() => setForm(prev => convertForm(prev, units === 'mm' ? 'in' : 'mm'))}
+              title={`Switch to ${units === 'mm' ? 'inches' : 'millimetres'}`}>Units: {units === 'mm' ? 'mm' : 'in'}</button>
             {plan && valid ? <span>{plan.parts.reduce((sum, part) => sum + part.qty, 0)} parts · {plan.drawers.length} drawers{sheetSummary ? ` · sheets: ${sheetSummary}` : ''}</span> : <span>Measurements need attention</span>}
             <span className="wb-status-end">{plan && plan.errors.length > 0 ? `${plan.errors.length} to fix` : 'No errors'}</span>
           </footer>

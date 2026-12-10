@@ -48,21 +48,26 @@ interface Props {
   errors: Partial<Record<string, string>>;
   plan: DrawerPlan | null;
   fmt: (inches: number) => string;
-  /** The cabinet's width, as typed (every cabinet in the run is this design). */
-  cabinetWidth: string;
-  /** Why it can't be turned on right now. */
-  conflict?: string;
-  /** The design's own positions, top to bottom: a custom cabinet starts from them. */
-  designPositions: RunPosition[];
   /** The uppers stand over open counter space (and aren't hung on the wall), so joints can be opened. */
   openJointsAvailable?: boolean;
   onChange: (patch: Partial<RunFields>) => void;
+  /** Open one cabinet or desk gap on its own to edit it ("run:N" or "ret:N"). */
+  onEdit: (key: string) => void;
 }
 
-export default function DrawerRunFields({ value: r, units, errors, plan, fmt, cabinetWidth, conflict, designPositions, openJointsAvailable = false, onChange }: Props) {
+/** A cabinet's or desk gap's one-line summary in the run's list. */
+function sectionSummary(s: SectionField, width: number | undefined, fmt: (inches: number) => string, blind: boolean): string {
+  const size = width !== undefined ? fmt(width) : '';
+  if (s.kind === 'desk') return `${size} knee space`;
+  const layout = blind ? 'Blind corner'
+    : !s.cabinetLayout ? 'Like this design'
+      : s.cabinetLayout === 'drawers' ? `${s.cabinetDrawers ?? 3} drawers`
+        : RUN_CABINET_LAYOUTS.find(x => x.value === s.cabinetLayout)?.label.replace(/ —.*$/, '') ?? '';
+  return [layout, size, s.mirror ? 'mirrored' : ''].filter(Boolean).join(' · ');
+}
+
+export default function DrawerRunFields({ value: r, units, errors, plan, fmt, openJointsAvailable = false, onChange, onEdit }: Props) {
   const run = plan?.run ?? null;
-  const setSection = (i: number, patch: Partial<RunFields['sections'][number]>) =>
-    onChange({ sections: r.sections.map((s, k) => (k === i ? { ...s, ...patch } : s)) });
   const move = (i: number, by: number) => {
     const next = [...r.sections];
     const [s] = next.splice(i, 1);
@@ -76,36 +81,11 @@ export default function DrawerRunFields({ value: r, units, errors, plan, fmt, ca
   const cornerSide = corner.enabled ? corner.side : null;
   // The main run's section that becomes the blind corner cabinet.
   const blindIndex = blindIndexOf(r);
-  // Jump links to each part of the run, so the cabinets, the return and the uppers are a click apart.
-  const jumps: { id: string; label: string }[] = [];
-  {
-    let c = 0;
-    let d = 0;
-    r.sections.forEach((s, i) => jumps.push({ id: `run-section-${i}`, label: s.kind === 'cabinet' ? `Cabinet ${++c}` : `Desk ${++d}` }));
-    if (corner.enabled) {
-      jumps.push({ id: 'run-corner', label: 'Corner' });
-      let rc = 0;
-      let rd = 0;
-      corner.sections.forEach((s, i) => jumps.push({ id: `run-return-${i}`, label: s.kind === 'cabinet' ? `Return ${++rc}` : `Return desk ${++rd}` }));
-    }
-    jumps.push({ id: 'drawer-bookcase', label: 'Uppers' });
-  }
-  const jumpTo = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) scrollToSetting(el);
-  };
   let cab = 0;
   let desk = 0;
   return (
     <fieldset className="shelf-group" data-tour="fs-wall-run" data-part="run">
       <legend>Wall run</legend>
-      <Toggle
-        label="Build a wall of built-ins"
-        disabledReason={r.enabled ? undefined : conflict}
-        checked={r.enabled}
-        hint="Copies of this cabinet with desk gaps between them and fillers scribed to the walls, under one countertop — and the bookcase over each, if it’s on."
-        onChange={enabled => onChange({ enabled })}
-      />
       {r.enabled && (
         <>
           <div className="shelf-field-grid">
@@ -121,33 +101,26 @@ export default function DrawerRunFields({ value: r, units, errors, plan, fmt, ca
               hint={run?.fillers.length ? `Fillers ${fmt(run.fillers[0].width)} at each wall (cut ${fmt(run.fillers[0].width + 0.5)} and scribed).` : 'Wall to wall, measured at the height of the countertop.'}
               onChange={wallWidth => onChange({ wallWidth })} />
           )}
-          <nav className="drawer-run-jump" aria-label="Parts of the run">
-            {jumps.map(j => <button key={j.id} type="button" onClick={() => jumpTo(j.id)}>{j.label}</button>)}
-          </nav>
           <ol className="drawer-run-sections">
             {r.sections.map((s, i) => {
               const label = s.kind === 'cabinet' ? `Cabinet ${++cab}` : `Desk gap ${++desk}`;
               return (
-                <li key={i} className="drawer-run-section" id={`run-section-${i}`} data-part={`run:${i}`}>
-                  <span className="form-field-label">{label}{i === blindIndex ? ' · blind corner' : ''}</span>
-                  {s.kind === 'cabinet'
-                    ? (
-                      <>
-                        {i === blindIndex && <BlindControls corner={corner} units={units} fmt={fmt} plan={plan} error={errors['corner.blindDepth']} onChange={setCorner} />}
-                        <CabinetControls s={s} label={label} units={units} cabinetWidth={cabinetWidth} designPositions={designPositions} widthError={errors[`sections.${i}.width`]} blind={i === blindIndex} onChange={patch => setSection(i, patch)} />
-                      </>
-                    )
-                    : <LengthField unit={units} label="Knee space" value={s.width} error={errors[`sections.${i}`]} onChange={width => setSection(i, { width })} />}
-                  {openJointsAvailable && i < r.sections.length - 1 && (
-                    <Toggle label="Open to the next section above the counter" checked={(r.openJoints ?? []).includes(i)}
-                      hint="Leaves out the upper sides between this and the next section in the open space, so it reads as one wide opening. Every other joint keeps its sides down to the counter."
-                      onChange={on => onChange({ openJoints: on ? [...(r.openJoints ?? []).filter(j => j !== i), i] : (r.openJoints ?? []).filter(j => j !== i) })} />
-                  )}
+                <li key={i} className="drawer-run-section is-row" id={`run-section-${i}`} data-part={`run:${i}`}>
+                  <button type="button" className="drawer-run-row" onClick={() => onEdit(`run:${i}`)} title={`Edit ${label} on its own`}>
+                    <strong>{label}</strong>
+                    <span>{sectionSummary(s, run?.sections[i]?.width, fmt, i === blindIndex)}</span>
+                    <small>Edit ›</small>
+                  </button>
                   <span className="drawer-run-actions">
                     <Button variant="ghost" aria-label={`Move ${label} left`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowLeft size={15} aria-hidden="true" /></Button>
                     <Button variant="ghost" aria-label={`Move ${label} right`} disabled={i === r.sections.length - 1} onClick={() => move(i, 1)}><ArrowRight size={15} aria-hidden="true" /></Button>
                     <Button variant="ghost" aria-label={`Remove ${label}`} disabled={r.sections.length <= 1} onClick={() => onChange({ sections: r.sections.filter((_, k) => k !== i) })}><X size={15} aria-hidden="true" /></Button>
                   </span>
+                  {openJointsAvailable && i < r.sections.length - 1 && (
+                    <Toggle label="Open to the next section above the counter" checked={(r.openJoints ?? []).includes(i)}
+                      hint="Leaves out the upper sides between this and the next section in the open space, so it reads as one wide opening. Every other joint keeps its sides down to the counter."
+                      onChange={on => onChange({ openJoints: on ? [...(r.openJoints ?? []).filter(j => j !== i), i] : (r.openJoints ?? []).filter(j => j !== i) })} />
+                  )}
                 </li>
               );
             })}
@@ -173,14 +146,13 @@ export default function DrawerRunFields({ value: r, units, errors, plan, fmt, ca
                   onChange={wallLength => setCorner({ wallLength })} />
               )}
               <SectionList
-                designPositions={designPositions}
                 label="Return"
                 sections={corner.sections}
                 max={6}
-                units={units}
-                cabinetWidth={cabinetWidth}
-                errors={Object.fromEntries(Object.entries(errors).filter(([k]) => k.startsWith('corner.sections.')).map(([k, v]) => [k.slice('corner.'.length), v]))}
                 onChange={sections => setCorner({ sections })}
+                widths={cornerPlan?.sections.map(x => x.width) ?? []}
+                fmt={fmt}
+                onEdit={i => onEdit(`ret:${i}`)}
               />
               {cornerPlan && (
                 <p className="shelf-group-note">
@@ -240,17 +212,15 @@ export function BlindControls({ corner, units, fmt, plan, error, onChange }: {
 }
 
 /** The return's sections: cabinets (this design) and desk gaps, in order from the corner. */
-function SectionList({ label, sections, max, units, cabinetWidth, errors, designPositions, onChange }: {
-  designPositions: RunPosition[];
+function SectionList({ label, sections, max, widths, fmt, onChange, onEdit }: {
   label: string;
   sections: SectionField[];
   max: number;
-  units: LengthUnit;
-  cabinetWidth: string;
-  errors: Partial<Record<string, string>>;
+  widths: number[];
+  fmt: (inches: number) => string;
   onChange: (sections: SectionField[]) => void;
+  onEdit: (i: number) => void;
 }) {
-  const set = (i: number, patch: Partial<SectionField>) => onChange(sections.map((s, k) => (k === i ? { ...s, ...patch } : s)));
   const move = (i: number, by: number) => {
     const next = [...sections];
     const [s] = next.splice(i, 1);
@@ -265,11 +235,12 @@ function SectionList({ label, sections, max, units, cabinetWidth, errors, design
         {sections.map((s, i) => {
           const name = s.kind === 'cabinet' ? `${label} cabinet ${++cab}` : `${label} desk gap ${++desk}`;
           return (
-            <li key={i} className="drawer-run-section" id={`run-return-${i}`} data-part={`ret:${i}`}>
-              <span className="form-field-label">{name}</span>
-              {s.kind === 'cabinet'
-                ? <CabinetControls s={s} label={name} units={units} cabinetWidth={cabinetWidth} designPositions={designPositions} widthError={errors[`sections.${i}.width`]} onChange={patch => set(i, patch)} />
-                : <LengthField unit={units} label="Knee space" value={s.width} error={errors[`sections.${i}`]} onChange={width => set(i, { width })} />}
+            <li key={i} className="drawer-run-section is-row" id={`run-return-${i}`} data-part={`ret:${i}`}>
+              <button type="button" className="drawer-run-row" onClick={() => onEdit(i)} title={`Edit ${name} on its own`}>
+                <strong>{name}</strong>
+                <span>{sectionSummary(s, widths[i], fmt, false)}</span>
+                <small>Edit ›</small>
+              </button>
               <span className="drawer-run-actions">
                 <Button variant="ghost" aria-label={`Move ${name} toward the corner`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowLeft size={15} aria-hidden="true" /></Button>
                 <Button variant="ghost" aria-label={`Move ${name} away from the corner`} disabled={i === sections.length - 1} onClick={() => move(i, 1)}><ArrowRight size={15} aria-hidden="true" /></Button>

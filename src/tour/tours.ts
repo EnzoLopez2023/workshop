@@ -166,15 +166,15 @@ export const TOURS: Record<TourId, Tour> = {
       },
       {
         title: 'Work through the steps',
-        body: ['The settings run in the order you’d design a cabinet: size and layout, fronts, base, built-ins, inside, then materials. Jump between them here; anything to fix shows at the top of the preview.'],
+        body: ['The settings run in the order you’d design a cabinet: what you’re building, size and layout, fronts, base, its countertop or run, inside, then materials. Jump between them here; anything to fix shows at the top of the preview.'],
         route: '/built-ins',
         target: '.builder-step-nav',
       },
       {
-        title: 'Inches or millimetres',
-        body: ['Switch units and every size converts. Any box also takes the other unit — type 18mm or 3/4".'],
+        title: 'What are you building?',
+        body: ['Pick it first: one cabinet, a wall run of them, a desk on units, just a top on legs, or a blind corner cabinet. Each shows only its own settings.'],
         route: '/built-ins',
-        target: fieldset('units'),
+        target: fieldset('kind'),
       },
       {
         title: 'Size',
@@ -217,21 +217,9 @@ export const TOURS: Record<TourId, Tour> = {
       },
       {
         title: 'A bookcase above',
-        body: ['Turn a floor-standing unit into a built-in hutch: a bookcase on a countertop (or straight on the case) with bays, fixed and adjustable shelves, doors, a cap or crown, and a task light. It’s added to the cut list, CNC files, hardware and build guide.'],
+        body: ['Turn a floor-standing cabinet or a wall run into a built-in hutch: bays, fixed and adjustable shelves, and doors, with trim, lights and display options under “More”. It goes on the countertop set just above it, or straight on the case.'],
         route: '/built-ins',
         target: fieldset('bookcase'),
-      },
-      {
-        title: 'A wall of built-ins',
-        body: ['Line copies of this cabinet along a wall — mirrored where you like — with desk gaps between them and fillers scribed to the walls, under one countertop. The bookcase goes over each, with one crown across the top.'],
-        route: '/built-ins',
-        target: fieldset('wall-run'),
-      },
-      {
-        title: 'Desk top',
-        body: ['Put one unit at each end (or one at one end) under a plywood desk top — the units are sized to fit under it and knee space is checked.'],
-        route: '/built-ins',
-        target: fieldset('desk'),
       },
       {
         title: 'Inside the drawers',
@@ -252,6 +240,12 @@ export const TOURS: Record<TourId, Tour> = {
         body: ['Last, the details: case and front plywood, drawer-box plywood, bottoms and the back. Use the real measured thickness — plywood is rarely nominal.'],
         route: '/built-ins',
         target: fieldset('material'),
+      },
+      {
+        title: 'Inches or millimetres',
+        body: ['Under Materials, or click “Units” in the bar at the bottom: every size converts. Any box also takes the other unit — type 18mm or 3/4".'],
+        route: '/built-ins',
+        target: fieldset('units'),
       },
       {
         title: 'See it in 3D',

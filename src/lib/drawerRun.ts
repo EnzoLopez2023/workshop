@@ -60,6 +60,8 @@ export interface RunConfig {
    * the counter, so the open space reads as one wide opening.
    */
   openJoints?: number[];
+  /** The countertop across the run when it has no uppers (with uppers, theirs is used). */
+  countertop?: BookcaseConfig['countertop'];
 }
 
 /** A countertop cord grommet: 2″, centred over a desk gap, this far from the back edge to its centre. */
@@ -281,7 +283,7 @@ export function buildRun(run: RunConfig, ctx: RunContext): { plan: RunPlan; part
   if (bkc?.seat === 'stacked') errors.push('In a wall run the uppers sit on the countertop — set the bookcase to “On a countertop”.');
 
   // One countertop across the whole run, overhanging the open ends.
-  const c = bkc?.countertop ?? { ...DEFAULT_BOOKCASE.countertop, layers: 2 as const };
+  const c = bkc?.countertop ?? run.countertop ?? RUN_COUNTERTOP;
   const thickness = c.material === 'plywood' ? T * c.layers : c.thickness;
   const ctX0 = leftEnd === 'open' ? -c.overhangSides : 0;
   const ctX1 = width + (rightEnd === 'open' ? c.overhangSides : 0);
@@ -577,7 +579,24 @@ export function readRun(raw: unknown): RunConfig | undefined {
     deskUppers: v.deskUppers !== false,
     ...(readCorner(v.corner) ? { corner: readCorner(v.corner) } : {}),
     ...(v.grommets === true ? { grommets: true } : {}),
+    ...(readCountertop(v.countertop) ? { countertop: readCountertop(v.countertop) } : {}),
     ...(Array.isArray(v.openJoints) ? { openJoints: (v.openJoints as unknown[]).filter((j): j is number => Number.isInteger(j) && (j as number) >= 0 && (j as number) < 8) } : {}),
+  };
+}
+
+/** A run's countertop with no uppers, unless one is set: two layers of the case plywood. */
+export const RUN_COUNTERTOP: BookcaseConfig['countertop'] = { ...DEFAULT_BOOKCASE.countertop, layers: 2 };
+
+function readCountertop(raw: unknown): BookcaseConfig['countertop'] | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const v = raw as Record<string, unknown>;
+  const n = (x: unknown, min: number, max: number, d: number) => (typeof x === 'number' && x >= min && x <= max ? x : d);
+  return {
+    material: v.material === 'butcher' ? 'butcher' : 'plywood',
+    thickness: n(v.thickness, 0.25, 4, RUN_COUNTERTOP.thickness),
+    layers: v.layers === 1 ? 1 : 2,
+    overhangFront: n(v.overhangFront, 0, 12, RUN_COUNTERTOP.overhangFront),
+    overhangSides: n(v.overhangSides, 0, 12, RUN_COUNTERTOP.overhangSides),
   };
 }
 
