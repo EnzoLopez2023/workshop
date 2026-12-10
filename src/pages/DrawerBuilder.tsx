@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle, ArrowLeft, Redo2, Undo2, GitCompare, Focus, Check, ChevronDown, Clipboard, FolderOpen, FolderPlus, LayoutGrid, Library, Loader2, Printer, RotateCcw, Save, Trash2,
+  AlertCircle, ArrowLeft, Redo2, Undo2, GitCompare, Focus, Check, ChevronDown, Clipboard, FolderOpen, FolderPlus, LayoutGrid, Library, Loader2, Printer, RotateCcw, Save, Trash2, X,
 } from 'lucide-react';
 import { Button, PageFrame, SegmentedControl } from '../components/ui';
 import { DimH, DimV, InspectorSection, IssuesPanel, LengthField, Stat, Stepper, ThicknessSelect, Toggle } from '../components/builderControls';
@@ -1679,7 +1679,7 @@ export default function DrawerBuilder() {
           <Button variant={showCompare ? 'secondary' : 'ghost'} onClick={() => setShowCompare(open => !open)} aria-expanded={showCompare}>
             <GitCompare size={16} aria-hidden="true" /> Compare
           </Button>
-          <Button variant={templatesOpen ? 'secondary' : 'ghost'} onClick={() => setTemplatesOpen(open => !open)} aria-expanded={templatesOpen} aria-controls="drawer-templates">
+          <Button variant={templatesOpen ? 'secondary' : 'ghost'} onClick={() => { setTemplatesOpen(open => !open); setTab('model'); }} aria-expanded={templatesOpen} aria-controls="drawer-templates">
             <Library size={16} aria-hidden="true" /> Templates
           </Button>
           <Link className="btn btn-ghost" to="/built-ins/projects">
@@ -1691,54 +1691,6 @@ export default function DrawerBuilder() {
         </span>
       </header>
 
-      {templatesOpen && (
-        <div id="drawer-templates" className="drawer-templates is-panel">
-          <h2>Start from</h2>
-        <ul>
-          {DRAWER_TEMPLATES.map((t, i) => {
-            const thumb = templatePlans[i];
-            return (
-              <li key={t.id}>
-                <button type="button" className="drawer-template" onClick={() => applyTemplate(t)} title={t.description}>
-                  {thumb && <img src={drawerThumbnailDataUrl(thumb.plan, thumb.pull, 72)} alt="" />}
-                  <span>
-                    <strong>{t.name}</strong>
-                    <small>{thumb ? `${fmt(thumb.plan.overallWidth)} × ${fmt(thumb.plan.overallHeight)}` : ''}</small>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        {library.length > 0 && (
-          <>
-            <h2>Saved designs</h2>
-            <ul>
-              {library.map(entry => {
-                const saved = readSavedDrawerDesign(entry.design);
-                const p = saved ? buildDrawerPlan(saved.config) : null;
-                return (
-                  <li key={entry.id}>
-                    <button
-                      type="button"
-                      className="drawer-template"
-                      disabled={!saved}
-                      onClick={() => saved && applyDesign(drawerDesignToFields(saved), { kind: 'library', id: entry.id, title: entry.name })}
-                    >
-                      {p && saved && p.errors.length === 0 && <img src={drawerThumbnailDataUrl(p, saved.config.pull, 72, saved.config.finish?.front)} alt="" />}
-                      <span>
-                        <strong>{entry.name}</strong>
-                        <small>{p ? `${formatLength(p.overallWidth, saved!.units)} × ${formatLength(p.overallHeight, saved!.units)}` : 'Can’t be read'}</small>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </>
-        )}
-        </div>
-      )}
 
       {(loadNotice || saveMessage || (source && source.kind !== 'library')) && (
         <div className="wb-docbar">
@@ -1795,7 +1747,60 @@ export default function DrawerBuilder() {
       )}
 
       {tab === 'model' && (
-        <div className="wb-grid" ref={layoutRef}>
+        <div className={`wb-grid${templatesOpen ? ' has-templates' : ''}`} ref={layoutRef}>
+          {templatesOpen ? (
+            <aside id="drawer-templates" className="wb-tree drawer-templates is-side" aria-label="Templates and saved designs">
+              <div className="drawer-templates-head">
+                <h2>Start from</h2>
+                <Button variant="ghost" onClick={() => setTemplatesOpen(false)} aria-label="Close templates" title="Close templates">
+                  <X size={14} aria-hidden="true" />
+                </Button>
+              </div>
+              <ul>
+                {DRAWER_TEMPLATES.map((t, i) => {
+                  const thumb = templatePlans[i];
+                  return (
+                    <li key={t.id}>
+                      <button type="button" className="drawer-template" onClick={() => applyTemplate(t)} title={t.description}>
+                        {thumb && <img src={drawerThumbnailDataUrl(thumb.plan, thumb.pull, 72)} alt="" />}
+                        <span>
+                          <strong>{t.name}</strong>
+                          <small>{thumb ? `${fmt(thumb.plan.overallWidth)} × ${fmt(thumb.plan.overallHeight)}` : ''}</small>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {library.length > 0 && (
+                <>
+                  <h2>Saved designs</h2>
+                  <ul>
+                    {library.map(entry => {
+                      const saved = readSavedDrawerDesign(entry.design);
+                      const p = saved ? buildDrawerPlan(saved.config) : null;
+                      return (
+                        <li key={entry.id}>
+                          <button
+                            type="button"
+                            className="drawer-template"
+                            disabled={!saved}
+                            onClick={() => saved && applyDesign(drawerDesignToFields(saved), { kind: 'library', id: entry.id, title: entry.name })}
+                          >
+                            {p && saved && p.errors.length === 0 && <img src={drawerThumbnailDataUrl(p, saved.config.pull, 72, saved.config.finish?.front)} alt="" />}
+                            <span>
+                              <strong>{entry.name}</strong>
+                              <small>{p ? `${formatLength(p.overallWidth, saved!.units)} × ${formatLength(p.overallHeight, saved!.units)}` : 'Can’t be read'}</small>
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+            </aside>
+          ) : (
           <nav className="wb-tree" aria-label="Design tree">
             <button type="button" className="wb-tree-item is-root is-active" onClick={() => configRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}>
               <ChevronDown size={14} aria-hidden="true" /> Built-in unit
@@ -1825,6 +1830,7 @@ export default function DrawerBuilder() {
               </>
             )}
           </nav>
+          )}
 
         <section className="shelf-preview" aria-labelledby="drawer-preview-title">
           <WorkbenchIntro storageKey="workshop-builtins-intro" name="Built-in Studio" />

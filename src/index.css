@@ -11363,3 +11363,44 @@ button.shelf-viewer-dim.is-editable small::after {
 .shelf-table tbody tr.is-selected td {
   background: color-mix(in srgb, var(--color-annotation) 16%, transparent);
 }
+
+/* Templates open in the left column, in place of the design tree. */
+.wb-grid.has-templates {
+  grid-template-columns: 260px minmax(0, 1fr) 330px;
+}
+
+.drawer-templates.is-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px 16px;
+}
+
+.drawer-templates.is-side .drawer-templates-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.drawer-templates.is-side h2 {
+  padding-top: 4px;
+}
+
+.drawer-templates.is-side ul {
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  overflow: visible;
+}
+
+.drawer-templates.is-side .drawer-template {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 1100px) {
+  .wb-grid.has-templates {
+    grid-template-columns: 220px minmax(0, 1fr) 290px;
+  }
+}
