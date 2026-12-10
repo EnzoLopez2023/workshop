@@ -34,7 +34,7 @@ import type { GridfinityBin } from './gridfinity.ts';
 import { buildRun, readRun, runToFields, RUN_GROMMET, RUN_REPLACED, type RunConfig, type RunFields, type RunPlan } from './drawerRun.ts';
 import { bookcaseSideCut, bookcaseSolids, bookcaseToFields, buildBookcase, readBookcase, type BookcaseConfig, type BookcaseFields, type BookcasePlan } from './drawerBookcase.ts';
 import type { ToolPocket } from './drawerInserts.ts';
-import { buildTable, DEFAULT_TABLE_INSET, DEFAULT_TABLE_INSET_FRONT, tableSolids, type TableCorner, type TablePlan, type TableSupport } from './drawerTable.ts';
+import { buildTable, DEFAULT_TABLE_INSET, DEFAULT_TABLE_INSET_FRONT, DEFAULT_BUTCHER_THICKNESS, tableSolids, type TableCorner, type TablePlan, type TableSupport, type TableTopMaterial } from './drawerTable.ts';
 
 /**
  * What the case stands on. Plinth: a separate toe-kick box, set back at the front.
@@ -591,6 +591,9 @@ export interface DeskConfig {
   insetFront?: number;
   /** With no units: an L-shaped top, its return at one end. */
   corner?: TableCorner;
+  /** With no units: a butcher-block top instead of plywood, and its thickness. */
+  topMaterial?: TableTopMaterial;
+  topThickness?: number;
 }
 
 /** A cord grommet hole: 2″, for a desk grommet. */
@@ -1716,7 +1719,7 @@ export function buildDrawerPlan(config: DrawerConfig): DrawerPlan {
       desk = {
         table: built.table,
         grommets: Array.from({ length: count }, (_, i) => ({ x: g0 + (g1 - g0) * (i + 1) / (count + 1), z: dk.depth - 2 - CORD_GROMMET / 2 })),
-        unitXs: [], width: dk.width, depth: dk.depth, height: dk.height, topThickness, knee: built.table.knee, openEnd: null,
+        unitXs: [], width: dk.width, depth: dk.depth, height: dk.height, topThickness: built.table.topThickness, knee: built.table.knee, openEnd: null,
       };
     } else {
     // One unit: legs (or an end panel) hold up the other end and take a little of the width.
@@ -1970,7 +1973,7 @@ export function buildDrawerPlan(config: DrawerConfig): DrawerPlan {
       totalHeight: desk!.height, run: null, interiorWidth: 0, interiorDepth: 0, backJoint, slideLength: 0,
       drawers: [], parts, warnings, errors, supports: 0, partDrawers: {}, partOutlines: {}, inserts: [], unitCount: 0,
       desk, blind: null, outlet: null, loads: [],
-      banding: banding > 0 ? { thickness: banding, totalLength: table.tops.reduce((a, t) => a + ((t.x1 - t.x0) + 2 * (t.z1 - t.z0)) * (config.desk?.topLayers ?? 1), 0) } : null,
+      banding: banding > 0 && table.material === 'plywood' ? { thickness: banding, totalLength: table.tops.reduce((a, t) => a + ((t.x1 - t.x0) + 2 * (t.z1 - t.z0)) * (config.desk?.topLayers ?? 1), 0) } : null,
       pocket: null, boxJoint, boxPocket: null, countertop: null, topStretchers: null, scribe: 0, slide: spec,
     };
   }
@@ -3166,6 +3169,11 @@ function readTableExtras(v: Record<string, unknown>, n: (x: unknown, min: number
   const out: Partial<DeskConfig> = {
     support: v.support === 'panels' || v.support === 't-frame' ? v.support : 'c-frame',
   };
+  if (v.topMaterial === 'butcher') {
+    out.topMaterial = 'butcher';
+    const th = n(v.topThickness, 0.25, 4);
+    if (th !== null) out.topThickness = th;
+  }
   const ie = n(v.insetEnds, 0, 48);
   const iF = n(v.insetFront, 0, 24);
   if (ie !== null) out.insetEnds = ie;
@@ -3275,6 +3283,8 @@ export interface DrawerDesignFields {
   deskOpenEnd: DeskOpenEnd;
   /** With no units: what holds the top up, how far in from the ends and the front and back. */
   deskSupport: TableSupport;
+  deskTopMaterial: TableTopMaterial;
+  deskTopThickness: string;
   deskInsetEnds: string;
   deskInsetFront: string;
   /** With no units: an L-shaped top, its return at one end. */
@@ -3434,6 +3444,8 @@ export function drawerDesignToFields(saved: SavedDrawerDesign): DrawerDesignFiel
     deskTopLayers: c.desk?.topLayers ?? 2,
     deskOpenEnd: c.desk?.openEnd ?? 'legs',
     deskSupport: c.desk?.support ?? 'c-frame',
+    deskTopMaterial: c.desk?.topMaterial ?? 'plywood',
+    deskTopThickness: L(c.desk?.topThickness ?? DEFAULT_BUTCHER_THICKNESS),
     deskInsetEnds: L(c.desk?.insetEnds ?? DEFAULT_TABLE_INSET),
     deskInsetFront: L(c.desk?.insetFront ?? DEFAULT_TABLE_INSET_FRONT),
     deskCorner: !!c.desk?.corner,

@@ -157,6 +157,15 @@ export function drawerHardwareList(plan: DrawerPlan, config: DrawerConfig, units
       note: `Steel, with a crossbar between them${tbl.corner ? ' along the back and the return' : ''}; screwed up into the top.`, priceKey: 'tableFrame',
       url: amazonSearch(`${kind.toLowerCase()} table legs ${Math.round(tbl.height)} inch`) });
   }
+  // A butcher-block top is bought: one slab per top piece.
+  if (tbl?.material === 'butcher') {
+    for (const top of tbl.tops) {
+      const [a, b] = [top.x1 - top.x0, top.z1 - top.z0];
+      items.push({ key: `butcher-block-${top.name}`, name: `Butcher-block ${top.name === 'Return top' ? 'return top' : 'table top'}, ${f(Math.max(a, b))} × ${f(Math.min(a, b))} × ${f(tbl.topThickness)}`, qty: 1, unit: 'ea',
+        note: 'Buy it at least this size and cut it down; seal both faces.', priceKey: 'butcherBlock', url: amazonSearch('butcher block countertop') });
+    }
+    if (tbl.support === 'panels') items.push({ key: 'figure8', name: 'Figure-8 tabletop fasteners', qty: 4 * tbl.supports.length, unit: 'ea', note: 'Let the solid-wood top move with the seasons.', priceKey: 'figure8' });
+  }
 
   const partCount = plan.parts.reduce((sum, p) => sum + p.qty, 0);
   items.push({ key: 'glue', name: 'Wood glue (8 oz)', qty: partCount > 40 ? 2 : 1, unit: 'bottle', priceKey: 'glue' });
@@ -164,7 +173,7 @@ export function drawerHardwareList(plan: DrawerPlan, config: DrawerConfig, units
   // Top and bottom into each side: 4 screws per joint end. A desk top is screwed down
   // through each unit's top (8 per unit), and a double top is screwed together every 8".
   const desk = plan.desk;
-  const laminate = desk && config.desk?.topLayers === 2 ? Math.ceil(desk.width / 8) * Math.ceil(desk.depth / 8) : 0;
+  const laminate = desk && config.desk?.topLayers === 2 && desk.table?.material !== 'butcher' ? Math.ceil(desk.width / 8) * Math.ceil(desk.depth / 8) : 0;
   // Each partition is screwed through the top and bottom: 4 at each end.
   // A toe-kick base adds 8: the case down onto a plinth, or the kick board and nailer between the sides.
   // A screwed-in back: every 8" into the top, bottom and partitions, and through the sides into its edges.

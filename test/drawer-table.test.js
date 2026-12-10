@@ -102,3 +102,35 @@ test('the countertop templates build cleanly', () => {
     assert.ok(DRAWER_TEMPLATES.some(t => t.id === id), id);
   }
 });
+
+test('a table top can be a butcher-block slab instead of plywood', () => {
+  const c = table({ support: 'c-frame', topMaterial: 'butcher', topThickness: 1.75, corner: { side: 'right', length: 60, depth: 25 } });
+  const plan = buildDrawerPlan(c);
+  assert.deepEqual(plan.errors, []);
+  const t = plan.desk.table;
+  assert.equal(t.material, 'butcher');
+  close(t.topThickness, 1.75, 'the slab sets the top thickness');
+  close(t.height, 36 - 1.75, 'the legs stand under the slab');
+  const tops = plan.parts.filter(p => / top/.test(p.name) || /^Table top/.test(p.name));
+  assert.deepEqual(tops.map(p => `${p.qty} ${p.name}`), ['1 Table top (butcher block)', '1 Return top (butcher block)']);
+  for (const p of tops) { assert.equal(p.material, 'solid'); close(p.thickness, 1.75, p.name); }
+  assert.equal(plan.banding, null, 'a solid top needs no edge banding');
+  const hw = drawerHardwareList(plan, c, 'in');
+  assert.equal(hw.filter(i => i.priceKey === 'butcherBlock').length, 2);
+  const guide = drawerGuideSteps(plan, c, 'in').steps;
+  const topStep = guide.find(s => s.id === 'table-top');
+  assert.equal(topStep.parts.length, 2);
+  assert.match(topStep.instructions.join(' '), /Seal both faces/);
+  assert.match(guide.find(s => s.id === 'table-on').instructions.join(' '), /slotted/);
+  // Saved and read back.
+  const read = readSavedDrawerDesign(JSON.parse(JSON.stringify(toSavedDrawerDesign(c, 'in', 'overall'))));
+  assert.equal(read.config.desk.topMaterial, 'butcher');
+  close(read.config.desk.topThickness, 1.75, 'thickness round-trips');
+  const fields = drawerDesignToFields(read);
+  assert.equal(fields.deskTopMaterial, 'butcher');
+  assert.equal(fields.deskTopThickness, '1 3/4');
+});
+
+test('a butcher-block top outside 3/4" to 2" is refused', () => {
+  assert.match(buildDrawerPlan(table({ topMaterial: 'butcher', topThickness: 3 })).errors.join(' '), /butcher-block top is outside/);
+});

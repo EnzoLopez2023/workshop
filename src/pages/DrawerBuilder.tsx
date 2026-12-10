@@ -183,6 +183,8 @@ const DEFAULT_FORM: FormState = {
   deskTopLayers: EXTRA_FIELD_DEFAULTS.deskTopLayers,
   deskOpenEnd: 'legs',
   deskSupport: 'c-frame',
+  deskTopMaterial: 'plywood',
+  deskTopThickness: '1 1/2',
   deskInsetEnds: '3',
   deskInsetFront: '1',
   deskCorner: false,
@@ -222,7 +224,7 @@ const LENGTH_FIELDS = [
   'thickness', 'width', 'height', 'depth', 'gap', 'pullWidth', 'pullDepth',
   'boxThickness', 'bottomThickness', 'backThickness', 'footHeight', 'casterHeight',
   'insertThickness', 'doorShelfThickness', 'cubbyShelfThickness', 'markerDiameter', 'markerLength', 'markerSpacing', 'deskWidth', 'deskHeight', 'deskDepth',
-  'deskInsetEnds', 'deskInsetFront', 'deskReturnLength', 'deskReturnDepth',
+  'deskInsetEnds', 'deskInsetFront', 'deskTopThickness', 'deskReturnLength', 'deskReturnDepth',
   'mountHeight', 'cleatHeight', 'toolBoardThickness', 'toolPocketDepth', 'toolClearance',
   'scribe', 'kickHeight', 'kickSetback', 'baseboardHeight', 'baseboardThickness',
   'hardwareSpacing', 'doorHardwareSpacing', 'profileRail', 'profileDepth', 'blindWidth', 'outletHeight',
@@ -561,6 +563,7 @@ function toConfig(form: FormState): { config: DrawerConfig | null; fieldErrors: 
       // Just the top: its supports, how far they're set in, and an L round a corner.
       ...(form.deskLayout === 'none' ? {
         support: form.deskSupport ?? 'c-frame',
+        ...(form.deskTopMaterial === 'butcher' ? { topMaterial: 'butcher' as const, topThickness: num('deskTopThickness') } : {}),
         insetEnds: num('deskInsetEnds', { allowZero: true }),
         insetFront: num('deskInsetFront', { allowZero: true }),
         ...(form.deskCorner ? { corner: { side: form.deskCornerSide ?? 'right', length: num('deskReturnLength'), depth: num('deskReturnDepth') } } : {}),
@@ -1469,6 +1472,29 @@ export default function DrawerBuilder() {
 
   /** Just a top on panels or legs: the cabinet's own settings don't apply, so only the top's show. */
   const tableOnly = form.desk && form.deskLayout === 'none';
+  // The top's finish: painted, or a clear-finished wood. Under Fronts & finish, or for a
+  // top with no units, under Top & supports.
+  const tableButcher = tableOnly && form.deskTopMaterial === 'butcher';
+  const topFinish = hasWorktop && (
+    <div className="shelf-height-mode">
+      <span className="form-field-label" id="top-finish-label">{tableOnly ? 'Top' : plan?.desk ? 'Desk top' : 'Countertop'}</span>
+      <div className="shelf-chips" role="group" aria-labelledby="top-finish-label">
+        <button type="button" className="shelf-chip wood-chip" aria-pressed={!form.finishTop} onClick={() => update({ finishTop: '' })}>
+          <span className="wood-chip-swatch" style={{ background: form.finishCase }} aria-hidden="true" /> Painted
+        </button>
+        {TOP_WOODS.map(w => (
+          <button key={w.id} type="button" className="shelf-chip wood-chip" aria-pressed={form.finishTop === w.id} onClick={() => update({ finishTop: w.id })}>
+            <span className="wood-chip-swatch is-wood" style={{ backgroundColor: w.hex }} aria-hidden="true" /> {w.label}
+          </button>
+        ))}
+      </div>
+      <small>
+        {topWood
+          ? (tableButcher ? `Clear-finished ${topWood.noun} butcher block.` : `Clear-finished ${topWood.noun}: butcher block, or ${topWood.noun}-veneer plywood with solid edging.`)
+          : tableOnly ? 'Painted.' : 'Painted to match the case.'}
+      </small>
+    </div>
+  );
   const unitsFieldset = (
           <fieldset className="shelf-group" data-tour="fs-units">
               <legend>Units</legend>
@@ -1559,7 +1585,16 @@ export default function DrawerBuilder() {
               </Button>
             </p>
           )}
-          <SegmentedControl label="Top" value={String(form.deskTopLayers) as '1' | '2'} options={TOP_LAYER_OPTIONS} onChange={v => update({ deskTopLayers: v === '1' ? 1 : 2 })} />
+          {tableOnly && (
+            <SegmentedControl label="Top" value={form.deskTopMaterial ?? 'plywood'} options={COUNTER_MATERIAL_OPTIONS}
+              onChange={deskTopMaterial => update({ deskTopMaterial, ...(deskTopMaterial === 'butcher' && !form.finishTop ? { finishTop: TOP_WOODS[0].id } : {}) })} />
+          )}
+          {tableOnly && form.deskTopMaterial === 'butcher' ? (
+            <LengthField unit={units} label="Top thickness" value={form.deskTopThickness ?? '1 1/2'} error={fieldErrors.deskTopThickness}
+              hint="1 1/2″ is common. Pick its wood under Materials." onChange={deskTopThickness => update({ deskTopThickness })} />
+          ) : (
+            <SegmentedControl label={tableOnly ? 'Thickness' : 'Top'} value={String(form.deskTopLayers) as '1' | '2'} options={TOP_LAYER_OPTIONS} onChange={v => update({ deskTopLayers: v === '1' ? 1 : 2 })} />
+          )}
           <div className="form-field">
             <span className="form-field-label" id="desk-grommets">Cord grommets</span>
             <Stepper labelledBy="desk-grommets" value={form.deskGrommets ?? 0} min={0} max={4} onChange={deskGrommets => update({ deskGrommets })} noun="grommet" />
@@ -1957,6 +1992,10 @@ export default function DrawerBuilder() {
             <InspectorSection id="drawer-step-size" title="Top &amp; supports" open={!closedSteps.includes('drawer-step-size')} onToggle={() => toggleStep('drawer-step-size')}>
               {unitsFieldset}
               {deskFieldset}
+              <fieldset className="shelf-group" data-part="desk">
+                <legend>Finish</legend>
+                {topFinish}
+              </fieldset>
             </InspectorSection>
           )}
           {!tableOnly && (
@@ -2365,26 +2404,7 @@ export default function DrawerBuilder() {
                 </div>
               </div>
             ))}
-            {hasWorktop && (
-              <div className="shelf-height-mode">
-                <span className="form-field-label" id="top-finish-label">{plan?.desk ? 'Desk top' : 'Countertop'}</span>
-                <div className="shelf-chips" role="group" aria-labelledby="top-finish-label">
-                  <button type="button" className="shelf-chip wood-chip" aria-pressed={!form.finishTop} onClick={() => update({ finishTop: '' })}>
-                    <span className="wood-chip-swatch" style={{ background: form.finishCase }} aria-hidden="true" /> Painted
-                  </button>
-                  {TOP_WOODS.map(w => (
-                    <button key={w.id} type="button" className="shelf-chip wood-chip" aria-pressed={form.finishTop === w.id} onClick={() => update({ finishTop: w.id })}>
-                      <span className="wood-chip-swatch is-wood" style={{ backgroundColor: w.hex }} aria-hidden="true" /> {w.label}
-                    </button>
-                  ))}
-                </div>
-                <small>
-                  {topWood
-                    ? `Clear-finished ${topWood.noun}: butcher block, or ${topWood.noun}-veneer plywood with solid edging.`
-                    : 'Painted to match the case.'}
-                </small>
-              </div>
-            )}
+            {topFinish}
             <p className="shelf-group-note">For the 3D view and build guide; the cost estimate counts paint or clear finish either way.</p>
           </fieldset>
 

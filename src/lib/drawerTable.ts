@@ -55,6 +55,8 @@ export interface TablePlan {
   /** Floor to the underside of the top. */
   height: number;
   topThickness: number;
+  /** Plywood (one or two layers) or a solid-wood butcher-block slab. */
+  material: TableTopMaterial;
   insetEnds: number;
   insetFront: number;
   tops: { name: string; x0: number; x1: number; z0: number; z1: number }[];
@@ -68,11 +70,17 @@ export interface TablePlan {
   extent: { x0: number; x1: number; z0: number; z1: number };
 }
 
+export type TableTopMaterial = 'plywood' | 'butcher';
+export const DEFAULT_BUTCHER_THICKNESS = 1.5;
+
 export interface TableInput {
   width: number;
   depth: number;
   height: number;
   topLayers: 1 | 2;
+  /** Butcher block instead of plywood, and its thickness. */
+  topMaterial?: TableTopMaterial;
+  topThickness?: number;
   support?: TableSupport;
   insetEnds?: number;
   insetFront?: number;
@@ -84,7 +92,8 @@ export function buildTable(t: TableInput, T: number, f: (inches: number) => stri
   const errors: string[] = [];
   const warnings: string[] = [];
   const support = t.support ?? 'c-frame';
-  const topThickness = t.topLayers * T;
+  const material: TableTopMaterial = t.topMaterial === 'butcher' ? 'butcher' : 'plywood';
+  const topThickness = material === 'butcher' ? t.topThickness ?? DEFAULT_BUTCHER_THICKNESS : t.topLayers * T;
   const h = t.height - topThickness;
   const ie = t.insetEnds ?? DEFAULT_TABLE_INSET;
   const iF = t.insetFront ?? DEFAULT_TABLE_INSET_FRONT;
@@ -93,6 +102,7 @@ export function buildTable(t: TableInput, T: number, f: (inches: number) => stri
   const s = support === 'panels' ? T : FRAME_TUBE;
   const corner = t.corner ?? null;
 
+  if (material === 'butcher' && (topThickness < 0.75 || topThickness > 2)) errors.push(`A ${f(topThickness)} butcher-block top is outside ${f(3 / 4)}–${f(2)}; ${f(1.5)} is common.`);
   if (ie < 0) errors.push('The supports can’t be set in less than nothing from the ends — use 0 for flush.');
   if (ie > 16) errors.push(`Supports set ${f(ie)} in from the ends leave too long an overhang to lean on — keep it to ${f(16)} or less.`);
   else if (ie > 10) warnings.push(`A ${f(ie)} overhang past the supports can tip if leaned on hard at the end; ${f(2)}–${f(6)} is typical.`);
@@ -153,6 +163,14 @@ export function buildTable(t: TableInput, T: number, f: (inches: number) => stri
   const layers = t.topLayers === 2 ? 'Two layers glued and screwed together' : '';
   for (const top of tops) {
     const [a, b] = [top.x1 - top.x0, top.z1 - top.z0];
+    if (material === 'butcher') {
+      parts.push({ name: `${top.name} (butcher block)`, qty: 1, length: Math.max(a, b), width: Math.min(a, b), thickness: topThickness,
+        note: top.name === 'Return top'
+          ? 'Butts the main top’s front edge; joined underneath with countertop bolts'
+          : `Bought to size or cut from a slab; screwed up through slotted holes${support === 'panels' ? ' or figure-8 clips' : ''} so it can move`,
+        material: 'solid' });
+      continue;
+    }
     parts.push({ name: top.name, qty: t.topLayers, length: Math.max(a, b), width: Math.min(a, b), thickness: T,
       note: [layers, top.name === 'Return top' ? 'Butts the main top’s front edge; joined underneath with a plywood cleat and screws' : 'Band the edges that show'].filter(Boolean).join('; '),
       material: 'plywood' });
@@ -180,7 +198,7 @@ export function buildTable(t: TableInput, T: number, f: (inches: number) => stri
   const zs = tops.flatMap(x => [x.z0, x.z1]);
   return {
     table: {
-      support, height: h, topThickness, insetEnds: ie, insetFront: iF, tops, supports, rails, knee, returnKnee, corner,
+      support, height: h, topThickness, material, insetEnds: ie, insetFront: iF, tops, supports, rails, knee, returnKnee, corner,
       extent: { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) },
     },
     parts, errors, warnings,
