@@ -2924,13 +2924,14 @@ export function readSavedDrawerDesign(raw: unknown): SavedDrawerDesign | null {
   const units: LengthUnit = value.units === 'mm' ? 'mm' : 'in';
   const num = (v: unknown, min: number, max: number) =>
     typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : null;
+  const heightMode: DrawerHeightMode = value.heightMode === 'fronts' ? 'fronts' : 'overall';
   const thickness = num(c.thickness, 0.05, 2);
   const width = num(c.width, 1, 120);
-  const height = num(c.height, 1, 120);
+  // With "Each front" the fronts set the height, and the overall height is saved as 0.
+  const height = heightMode === 'fronts' ? num(c.height, 0, 120) ?? 0 : num(c.height, 1, 120);
   const depth = num(c.depth, 1, 60);
   const drawers = num(c.drawers, 1, 12 * MAX_COLUMNS);
   if (thickness === null || width === null || height === null || depth === null || drawers === null || !Number.isInteger(drawers)) return null;
-  const heightMode: DrawerHeightMode = value.heightMode === 'fronts' ? 'fronts' : 'overall';
   let frontHeights: number[] | undefined;
   const columns = readColumns(c.columns, drawers, heightMode === 'fronts');
   if (Array.isArray(c.columns) && c.columns.length > 1 && !columns) return null;

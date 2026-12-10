@@ -336,3 +336,14 @@ test('the fixed shelf under a door can sit in dados instead of being screwed', a
   assert.equal(saved.config.doorFloorJoinery, 'dado');
   assert.equal(drawerDesignToFields(saved).doorFloorJoinery, 'dado');
 });
+
+test('a design sized by each front reads back even though its overall height is saved as 0', () => {
+  // The page sends height 0 when the fronts set the height; such saves showed "Can't be read".
+  const config = { ...base, height: 0, drawers: 4, frontHeights: [6, 7.25, 8.5, 10] };
+  const saved = JSON.parse(JSON.stringify(toSavedDrawerDesign(config, 'in', 'fronts')));
+  const read = readSavedDrawerDesign(saved);
+  assert.ok(read, 'readable');
+  assert.deepEqual(buildDrawerPlan(read.config).parts, buildDrawerPlan(config).parts);
+  // Sized by overall height, a zero height is still rejected.
+  assert.equal(readSavedDrawerDesign({ ...saved, heightMode: 'overall' }), null);
+});
