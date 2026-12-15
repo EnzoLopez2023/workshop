@@ -126,16 +126,27 @@ export function buildTable(t: TableInput, T: number, f: (inches: number) => stri
     if (Dr > W - 24) errors.push(`The return (${f(Dr)} deep) leaves no room along the main top — make the top wider than ${f(Dr + 24)}.`);
     if (L < D + 12) errors.push(`The return must reach past the main top’s ${f(D)} depth — make it at least ${f(D + 12)} from the back wall.`);
     tops.push({ name: 'Return top', x0: W - Dr, x1: W, z0: D - L, z1: 0 });
-    supports.push(
+    // Side panels leave the corner open: the back rail and the return rail run into it, meet,
+    // and are screwed to the wall studs, so they carry the corner. Frames keep a leg each side.
+    const openCorner = support === 'panels';
+    if (!openCorner) supports.push(
       { name: 'Corner support', along: 'z', at: W - Dr - s / 2, from: iF, to: D - iF, back: 'to', role: 'corner' },
       { name: 'Corner support (return)', along: 'x', at: -s / 2, from: W - Dr + iF, to: W - iF, back: 'to', role: 'corner' },
-      { name: 'Return support', along: 'x', at: D - L + ie + s / 2, from: W - Dr + iF, to: W - iF, back: 'to', role: 'end' },
     );
-    knee = W - Dr - ie - 2 * s;
-    returnKnee = L - D - ie - 2 * s;
+    supports.push({ name: 'Return support', along: 'x', at: D - L + ie + s / 2, from: W - Dr + iF, to: W - iF, back: 'to', role: 'end' });
     const retX = W - iF - (support === 'panels' ? T : FRAME_TUBE) / 2;
-    rails.push({ name: 'Back rail', along: 'x', at: railZ, from: ie + s, to: W - Dr - s });
-    rails.push({ name: 'Return rail', along: 'z', at: support === 't-frame' ? W - Dr / 2 : retX, from: D - L + ie + s, to: -s });
+    if (openCorner) {
+      // To the rails at the back of the other top: the open space reaches into the corner.
+      knee = W - iF - T - ie - s;
+      returnKnee = L - iF - T - ie - s;
+      rails.push({ name: 'Back rail', along: 'x', at: railZ, from: ie + s, to: W - iF - T });
+      rails.push({ name: 'Return rail', along: 'z', at: retX, from: D - L + ie + s, to: D - iF });
+    } else {
+      knee = W - Dr - ie - 2 * s;
+      returnKnee = L - D - ie - 2 * s;
+      rails.push({ name: 'Back rail', along: 'x', at: railZ, from: ie + s, to: W - Dr - s });
+      rails.push({ name: 'Return rail', along: 'z', at: support === 't-frame' ? W - Dr / 2 : retX, from: D - L + ie + s, to: -s });
+    }
   } else {
     supports.push({ name: 'Right support', along: 'z', at: W - ie - s / 2, from: iF, to: D - iF, back: 'to', role: 'end' });
     knee = W - 2 * ie - 2 * s;
@@ -190,7 +201,9 @@ export function buildTable(t: TableInput, T: number, f: (inches: number) => stri
     for (const r of rails) {
       if (r.to - r.from <= 0) continue;
       parts.push({ name: r.name, qty: 1, length: r.to - r.from, width: RAIL_HEIGHT, thickness: T,
-        note: 'Under the top at the back, between the panels — it stops the table racking', material: 'plywood' });
+        note: corner
+          ? 'Under the top at the back, from its end panel into the corner, where it meets the other rail; screwed to the wall studs, it carries the corner'
+          : 'Under the top at the back, between the panels — it stops the table racking', material: 'plywood' });
     }
   }
 

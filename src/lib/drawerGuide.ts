@@ -1253,10 +1253,15 @@ function tableGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: LengthUn
       title: panels ? 'Join the panels with the back rail' : 'Fit the crossbars',
       summary: panels ? 'A rail under the back of the top stops it racking side to side.' : 'The crossbars between the legs stop them racking.',
       instructions: [
-        panels
-          ? `Screw the rail${t.rails.length > 1 ? 's' : ''} between the panels, flush with their tops and back edges, with pocket screws or through cleats.`
-          : `Bolt the crossbar${t.rails.length > 1 ? 's' : ''} between the legs, just under the arms.`,
-        `Stand them so the outside faces are ${f(t.insetEnds)} in from the ends of the top${t.corner ? ', and the corner supports at the edges of the corner square' : ''}.`,
+        panels && t.corner
+          ? 'Screw each rail to its end panel, flush with the panel’s top and back edge, with pocket screws or through a cleat. There are no panels at the corner: the two rails meet there.'
+          : panels
+            ? `Screw the rail${t.rails.length > 1 ? 's' : ''} between the panels, flush with their tops and back edges, with pocket screws or through cleats.`
+            : `Bolt the crossbar${t.rails.length > 1 ? 's' : ''} between the legs, just under the arms.`,
+        ...(panels && t.corner ? [
+          'Stand it in the corner and screw both rails into the wall studs, then screw the rails together where they meet — they hold up the corner, so hit a stud near the corner on each wall.',
+          `Set the end panels ${f(t.insetEnds)} in from the ends of the top.`,
+        ] : [`Stand them so the outside faces are ${f(t.insetEnds)} in from the ends of the top${t.corner ? ', and the corner supports at the edges of the corner square' : ''}.`]),
       ],
       parts: sized(plan.parts.filter(p => /rail$/.test(p.name))),
       tips: [], cautions: [],

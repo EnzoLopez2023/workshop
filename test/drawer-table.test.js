@@ -73,6 +73,25 @@ test('a corner top: a return at one end, supports at each end and both sides of 
   }
 });
 
+test('a corner top on side panels has no panels at the corner: its back rails meet there', () => {
+  for (const side of ['left', 'right']) {
+    const c = table({ support: 'panels', corner: { side, length: 60, depth: 25 } });
+    const plan = buildDrawerPlan(c);
+    assert.deepEqual(plan.errors, []);
+    const t = plan.desk.table;
+    assert.deepEqual(t.supports.map(s => s.role), ['end', 'end'], 'only the two end panels');
+    assert.ok(!plan.parts.some(p => /Corner panel/.test(p.name)));
+    assert.equal(plan.parts.find(p => p.name === 'End panel').qty, 2);
+    const solids = deskSolids(plan, c);
+    const back = box(solids, /^Back rail$/), ret = box(solids, /^Return rail$/);
+    // The two rails meet in the back corner: their boxes touch.
+    assert.ok(back.maxX >= ret.minX - 1e-6 && back.minX <= ret.maxX + 1e-6, 'back rail reaches the return rail');
+    assert.ok(ret.maxZ >= back.minZ - 1e-6, 'return rail reaches the back rail');
+    assert.ok(t.knee > 60 && t.returnKnee > 50, `open space reaches into the corner (${t.knee}, ${t.returnKnee})`);
+    assert.match(plan.parts.find(p => p.name === 'Back rail').note, /wall studs/);
+  }
+});
+
 test('supports set too far in, or a return too short, are caught', () => {
   assert.match(buildDrawerPlan(table({ insetEnds: 40 })).errors.join(' '), /overhang|space to sit/);
   assert.match(buildDrawerPlan(table({ insetFront: 10 })).errors.join(' '), /only/);
