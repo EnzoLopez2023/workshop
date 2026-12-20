@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle, ArrowLeft, Box, Copy, ExternalLink, LayoutGrid, MapPin, Pencil, Plus, RotateCcw, RotateCw, Trash2, Undo2,
 } from 'lucide-react';
-import { Button, IconButton, PageFrame, PageHeader, SegmentedControl, StatePanel } from '../components/ui';
+import { Button, IconButton, PageFrame, SegmentedControl, StatePanel } from '../components/ui';
 import RoomEditor from '../components/RoomEditor';
 import { useWorkbenchTop } from '../components/useWorkbenchTop';
 import RoomPlan, { CABINET_DRAG_TYPE, type PlanCabinet } from '../components/RoomPlan';
@@ -111,6 +111,8 @@ export default function BuiltinProjectPage() {
   const pendingLayout = useRef<Map<number, Placement | null> | null>(null);
   const layoutRef = useRef<HTMLDivElement>(null);
   useWorkbenchTop(layoutRef);
+  const viewRef = useRef<HTMLElement>(null);
+  useWorkbenchTop(viewRef);
 
   useEffect(() => {
     if (!Number.isInteger(projectId)) { setLoadError('That isn’t a project.'); return; }
@@ -415,39 +417,40 @@ export default function BuiltinProjectPage() {
   const selectedCopies = selectedCabinet ? cabinets.filter(c => c.design_id === selectedCabinet.design_id).length : 0;
 
   return (
-    <PageFrame maxWidth={1280} className={`builtin-project-page${step === 'room' || step === 'layout' ? ' is-workbench' : ''}`}>
-      <Button variant="ghost" onClick={() => navigate('/built-ins/projects')} className="workflow-back">
-        <ArrowLeft size={16} aria-hidden="true" /> All projects
-      </Button>
-      {renaming !== null ? (
-        <form className="builtin-rename" onSubmit={e => { e.preventDefault(); void rename(); }}>
-          <label className="form-field">
-            <span className="form-field-label">Project name</span>
-            <input autoFocus value={renaming} maxLength={120} onChange={e => setRenaming(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setRenaming(null); }} />
-          </label>
-          <Button type="submit" variant="primary" disabled={!renaming.trim()}>Save</Button>
-          <Button variant="ghost" onClick={() => setRenaming(null)}>Cancel</Button>
-        </form>
-      ) : (
-        <PageHeader
-          title={project.name}
-          description={`${cabinets.length} cabinet${cabinets.length === 1 ? '' : 's'}${room ? ` · ${fmt(room.width)} × ${fmt(room.depth)} room, ${placedCount} placed` : ' · no room yet'}`}
-          actions={!demo && (
-            <Button variant="ghost" onClick={() => setRenaming(project.name)}>
-              <Pencil size={16} aria-hidden="true" /> Rename
-            </Button>
-          )}
-        />
-      )}
-
-      <div className="builtin-steps">
-        <SegmentedControl label="Project step" value={step} onChange={setStep} options={STEPS} />
-        {step === 'layout' && !demo && (
-          <span className={`builtin-save-state is-${layoutSave}`} role="status">
-            {layoutSave === 'saving' ? 'Saving…' : layoutSave === 'saved' ? 'Layout saved' : layoutSave === 'error' ? 'Not saved' : ''}
-          </span>
+    <PageFrame maxWidth={1280} className={`builtin-project-page${step === 'cabinets' ? '' : ' is-workbench'}`}>
+      <header className="builtin-project-head">
+        <IconButton label="All projects" onClick={() => navigate('/built-ins/projects')}>
+          <ArrowLeft size={18} aria-hidden="true" />
+        </IconButton>
+        {renaming !== null ? (
+          <form className="builtin-rename" onSubmit={e => { e.preventDefault(); void rename(); }}>
+            <label className="sr-only" htmlFor="builtin-project-name">Project name</label>
+            <input id="builtin-project-name" autoFocus value={renaming} maxLength={120} onChange={e => setRenaming(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setRenaming(null); }} />
+            <Button type="submit" variant="primary" disabled={!renaming.trim()}>Save</Button>
+            <Button variant="ghost" onClick={() => setRenaming(null)}>Cancel</Button>
+          </form>
+        ) : (
+          <div className="builtin-project-title">
+            <h1 title={project.name}>{project.name}</h1>
+            {!demo && (
+              <IconButton label="Rename project" className="builtin-project-rename" onClick={() => setRenaming(project.name)}>
+                <Pencil size={15} aria-hidden="true" />
+              </IconButton>
+            )}
+            <span className="builtin-project-sub">
+              {`${cabinets.length} cabinet${cabinets.length === 1 ? '' : 's'}${room ? ` · ${fmt(room.width)} × ${fmt(room.depth)} room, ${placedCount} placed` : ' · no room yet'}`}
+            </span>
+          </div>
         )}
-      </div>
+        <div className="builtin-steps">
+          <SegmentedControl label="Project step" value={step} onChange={setStep} options={STEPS} />
+          {step === 'layout' && !demo && (
+            <span className={`builtin-save-state is-${layoutSave}`} role="status">
+              {layoutSave === 'saving' ? 'Saving…' : layoutSave === 'saved' ? 'Layout saved' : layoutSave === 'error' ? 'Not saved' : ''}
+            </span>
+          )}
+        </div>
+      </header>
       {error && <p className="inline-error" role="alert">{error}</p>}
 
       {step === 'cabinets' && (
@@ -654,7 +657,7 @@ export default function BuiltinProjectPage() {
       ) : placedCount === 0 ? (
         <StatePanel title="Place some cabinets first" description="Drag cabinets into the room’s top view, then come back here." action={<Button variant="primary" onClick={() => setStep('layout')}>Go to layout</Button>} />
       ) : (
-        <section className="builtin-3d" aria-label="3D view">
+        <section ref={viewRef} className="builtin-3d" aria-label="3D view">
           <Suspense fallback={<div className="shelf-viewer room-viewer"><p className="shelf-viewer-status">Loading 3D view…</p></div>}>
             <RoomViewer3D
               room={room}

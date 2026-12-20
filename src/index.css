@@ -8913,16 +8913,58 @@ tbody td {
   gap: 8px;
 }
 
-.builtin-rename {
+/* Project header: back, name, summary and the steps on one row, so the canvas gets the height. */
+.builtin-project-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
-  gap: 10px;
-  margin-bottom: 16px;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 12px;
 }
 
-.builtin-rename .form-field {
-  flex: 1 1 320px;
+.builtin-project-head > .icon-button {
+  margin-left: -8px;
+}
+
+.builtin-project-title {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.builtin-project-title h1 {
+  overflow: hidden;
+  margin: 0;
+  font-size: 1.35rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.builtin-project-title .builtin-project-rename {
+  align-self: center;
+  flex: none;
+}
+
+.builtin-project-sub {
+  flex: none;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.builtin-rename {
+  display: flex;
+  flex: 0 1 520px;
+  align-items: center;
+  gap: 8px;
+}
+
+.builtin-rename input {
+  flex: 1 1 200px;
+  min-width: 0;
 }
 
 .builtin-steps {
@@ -8930,7 +8972,16 @@ tbody td {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-left: auto;
+}
+
+.builtin-steps .segmented-control {
+  grid-auto-columns: minmax(92px, 1fr);
+}
+
+.builtin-steps .segmented-control button {
+  min-height: 36px;
+  padding: 6px 12px;
 }
 
 .builtin-save-state {
@@ -9616,6 +9667,21 @@ tbody td {
 .room-viewer {
   aspect-ratio: 16 / 10;
   max-height: 680px;
+}
+
+/* Desktop: the 3D step fills the window below the header. */
+@media (min-width: 1100px) {
+  .builtin-project-page.is-workbench .builtin-3d {
+    grid-template-rows: minmax(0, 1fr);
+    grid-auto-rows: auto;
+    height: max(480px, calc(100dvh - var(--workbench-top, 120px) - 16px));
+  }
+
+  .builtin-project-page.is-workbench .builtin-3d .room-viewer {
+    aspect-ratio: auto;
+    height: 100%;
+    max-height: none;
+  }
 }
 
 .room-viewer-tools {
