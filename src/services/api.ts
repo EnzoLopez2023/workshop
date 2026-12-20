@@ -226,7 +226,7 @@ export const listLibraryDrawerDesigns = () => request<LibraryDrawerDesign[]>('/d
 export const getLibraryDrawerDesign = (id: number) => request<LibraryDrawerDesign>(`/drawer-designs/${id}`);
 export const createLibraryDrawerDesign = (name: string, design: StoredDrawerDesign) =>
   request<LibraryDrawerDesign>('/drawer-designs', json('POST', { name, design }));
-export const updateLibraryDrawerDesign = (id: number, patch: { name?: string; design?: StoredDrawerDesign }) =>
+export const updateLibraryDrawerDesign = (id: number, patch: { name?: string; design?: StoredDrawerDesign } | { locked: boolean }) =>
   request<LibraryDrawerDesign>(`/drawer-designs/${id}`, json('PUT', patch));
 export const deleteLibraryDrawerDesign = (id: number) =>
   request<{ success: boolean }>(`/drawer-designs/${id}`, { method: 'DELETE' });

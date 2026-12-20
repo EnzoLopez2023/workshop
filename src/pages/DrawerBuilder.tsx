@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle, ArrowLeft, Redo2, Undo2, GitCompare, Focus, Check, ChevronDown, Clipboard, FolderOpen, FolderPlus, LayoutGrid, Library, Loader2, Printer, RotateCcw, Save, Trash2, X,
+  AlertCircle, ArrowLeft, Redo2, Undo2, GitCompare, Focus, Check, ChevronDown, Clipboard, FolderOpen, FolderPlus, LayoutGrid, Library, Loader2, Lock, LockOpen, Printer, RotateCcw, Save, Trash2, X,
 } from 'lucide-react';
 import { Button, PageFrame, SegmentedControl } from '../components/ui';
-import { DimH, DimV, InspectorSection, IssuesPanel, LengthField, Stat, Stepper, ThicknessSelect, Toggle } from '../components/builderControls';
+import { DimH, DimV, InspectorLockContext, InspectorSection, IssuesPanel, LengthField, Stat, Stepper, ThicknessSelect, Toggle } from '../components/builderControls';
 import { pickPartOfSolid, solidLooselyIsPart } from '../lib/partSelection';
 import DrawerPartCard, { partTagText, type PartCardInfo } from '../components/DrawerPartCard';
 import DrawerCountertopFields, { type CountertopValue } from '../components/DrawerCountertopFields';
@@ -755,7 +755,9 @@ function roundedFronts(heights: number[], units: LengthUnit): string[] {
 export default function DrawerBuilder() {
   const navigate = useNavigate();
   const [form, setForm, history] = useHistoryState<FormState>(readStoredForm);
-  useUndoShortcuts(history.undo, history.redo);
+  // A locked design takes no edits, undo and redo included.
+  const lockedRef = useRef(false);
+  useUndoShortcuts(() => { if (!lockedRef.current) history.undo(); }, () => { if (!lockedRef.current) history.redo(); });
   const [view, setView] = useState<PreviewMode>(readStoredView);
   const [copyStatus, setCopyStatus] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1216,6 +1218,24 @@ export default function DrawerBuilder() {
   const openDesignId = openDesign?.id;
   useEffect(() => setConfirmDelete(false), [openDesignId]);
   const dirty = Boolean(openDesign && currentSnapshot && savedSnapshot && currentSnapshot !== savedSnapshot);
+  const openEntry = openDesign ? library.find(d => d.id === openDesign.id) ?? null : null;
+  const locked = Boolean(openEntry?.locked);
+  lockedRef.current = locked;
+  const [locking, setLocking] = useState(false);
+  const setOpenLocked = async (next: boolean) => {
+    if (!openDesign || locking) return;
+    setLocking(true);
+    setSaveMessage(null);
+    try {
+      const entry = await updateLibraryDrawerDesign(openDesign.id, { locked: next });
+      setLibrary(prev => prev.map(d => (d.id === entry.id ? entry : d)));
+      setConfirmDelete(false);
+    } catch (err) {
+      setSaveMessage({ ok: false, text: `The design wasn’t ${next ? 'locked' : 'unlocked'}: ${errorText(err)}` });
+    } finally {
+      setLocking(false);
+    }
+  };
 
   useEffect(() => {
     if (!dirty) return;
@@ -1225,7 +1245,7 @@ export default function DrawerBuilder() {
   }, [dirty]);
 
   const saveDesignChanges = async () => {
-    if (!openDesign || !config || saving) return;
+    if (!openDesign || !config || saving || locked) return;
     setSaving(true);
     setSaveMessage(null);
     try {
@@ -1263,7 +1283,7 @@ export default function DrawerBuilder() {
   };
 
   const deleteOpenDesign = async () => {
-    if (!openDesign || saving) return;
+    if (!openDesign || saving || locked) return;
     setSaving(true);
     setSaveMessage(null);
     try {
@@ -1698,6 +1718,8 @@ export default function DrawerBuilder() {
           <span className={`shelf-design-status ${openDesign ? (dirty ? 'is-dirty' : 'is-saved') : ''}`}>
             {openDesign ? (dirty ? 'Unsaved changes' : 'Saved') : 'Not saved yet'}
           </span>
+          {locked && <span className="shelf-design-status is-locked"><Lock size={12} aria-hidden="true" /> Locked</span>}
+          {openEntry && <DesignUsageNote usage={openEntry.used_in} />}
         </div>
         {demo ? (
           <span className="is-muted">Demo mode is read-only — sign in to save designs.</span>
@@ -1711,7 +1733,18 @@ export default function DrawerBuilder() {
           </form>
         ) : (
           <span className="shelf-design-bar-actions">
-            {openDesign && (
+            {openEntry && (
+              <Button
+                variant={locked ? 'secondary' : 'ghost'}
+                onClick={() => void setOpenLocked(!locked)}
+                disabled={locking || (!locked && dirty)}
+                aria-pressed={locked}
+                title={locked ? 'Unlock to change, rename or delete this design' : dirty ? 'Save or undo your changes before locking' : 'Lock so this design can’t be changed by accident'}
+              >
+                {locked ? <LockOpen size={16} aria-hidden="true" /> : <Lock size={16} aria-hidden="true" />} {locked ? 'Unlock' : 'Lock'}
+              </Button>
+            )}
+            {openDesign && !locked && (
               <Button variant="primary" onClick={() => void saveDesignChanges()} disabled={saving || !dirty || !config}>
                 {saving ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />} Save
               </Button>
@@ -1726,7 +1759,7 @@ export default function DrawerBuilder() {
             {openDesign && hasPrevious && (
               <Button variant="ghost" onClick={restorePrevious}><RotateCcw size={16} aria-hidden="true" /> Restore previous design</Button>
             )}
-            {openDesign && (confirmDelete ? (
+            {openDesign && !locked && (confirmDelete ? (
               <>
                 <span className="is-muted">Delete “{openDesign.title}”? It’s also removed from any room using it.</span>
                 <Button variant="danger" onClick={() => void deleteOpenDesign()} disabled={saving}>Delete</Button>
@@ -1742,8 +1775,8 @@ export default function DrawerBuilder() {
       </div>
         <span className="wb-topbar-actions">
           <span className="wb-history">
-            <Button variant="ghost" onClick={history.undo} disabled={!history.canUndo} aria-label="Undo" title="Undo (⌘Z)"><Undo2 size={16} aria-hidden="true" /></Button>
-            <Button variant="ghost" onClick={history.redo} disabled={!history.canRedo} aria-label="Redo" title="Redo (⇧⌘Z)"><Redo2 size={16} aria-hidden="true" /></Button>
+            <Button variant="ghost" onClick={history.undo} disabled={locked || !history.canUndo} aria-label="Undo" title="Undo (⌘Z)"><Undo2 size={16} aria-hidden="true" /></Button>
+            <Button variant="ghost" onClick={history.redo} disabled={locked || !history.canRedo} aria-label="Redo" title="Redo (⇧⌘Z)"><Redo2 size={16} aria-hidden="true" /></Button>
           </span>
           <TutorialButton tour="drawers" />
           <Button variant={showCompare ? 'secondary' : 'ghost'} onClick={() => setShowCompare(open => !open)} aria-expanded={showCompare}>
@@ -1970,7 +2003,7 @@ export default function DrawerBuilder() {
                 <Suspense fallback={<div className="shelf-viewer"><p className="shelf-viewer-status">Loading 3D view…</p></div>}>
                   <ShelfViewer3D
                     mode={shade}
-                    onEditDimension={editDimension}
+                    onEditDimension={locked ? undefined : editDimension}
                     parseLength={text => parseLength(text, units)}
                     dimsOf={dimsOf}
                     dimsKey={focusSection ?? ''}
@@ -2034,10 +2067,19 @@ export default function DrawerBuilder() {
           onFocus={e => setFocusPart((e.target as HTMLElement).closest<HTMLElement>('[data-part]')?.dataset.part ?? null)}
           onBlur={() => setFocusPart(null)}>
           <h2 id="drawer-config-title" className="sr-only">Properties</h2>
+          <InspectorLockContext.Provider value={locked}>
+          {locked && (
+            <p className="wb-lock-note" role="status">
+              <Lock size={14} aria-hidden="true" />
+              <span>“{openDesign?.title}” is locked, so its settings are read-only.</span>
+              {!demo && <Button variant="ghost" onClick={() => void setOpenLocked(false)} disabled={locking}>Unlock</Button>}
+            </p>
+          )}
           {partCard && tab === 'model' && (
             <DrawerPartCard info={partCard} fmt={fmt} onClose={closePartCard} onShowCutList={() => setTab('cutlist')} />
           )}
           {shownFocus && form.run && (
+            <fieldset className="wb-lock-fieldset" disabled={locked}>
             <DrawerSelectionInspector
               focus={shownFocus}
               value={form.run}
@@ -2058,9 +2100,10 @@ export default function DrawerBuilder() {
                 }, 0);
               }}
             />
+            </fieldset>
           )}
           <div className="wb-inspector-all" hidden={!!shownFocus}>
-          <fieldset className="shelf-group is-titled drawer-build-kind" data-tour="fs-kind">
+          <fieldset className="shelf-group is-titled drawer-build-kind" data-tour="fs-kind" disabled={locked}>
             <legend>What are you building?</legend>
             <div className="shelf-chips" role="group" aria-label="What are you building?">
               {BUILD_KINDS.map(k => (
@@ -2883,10 +2926,11 @@ export default function DrawerBuilder() {
           )}
           </InspectorSection>
           </div>
+          </InspectorLockContext.Provider>
         </section>
 
           <footer className="wb-status">
-            <button type="button" className="wb-status-units" onClick={() => setForm(prev => convertForm(prev, units === 'mm' ? 'in' : 'mm'))}
+            <button type="button" className="wb-status-units" disabled={locked} onClick={() => setForm(prev => convertForm(prev, units === 'mm' ? 'in' : 'mm'))}
               title={`Switch to ${units === 'mm' ? 'inches' : 'millimetres'}`}>Units: {units === 'mm' ? 'mm' : 'in'}</button>
             {plan && valid ? <span>{plan.parts.reduce((sum, part) => sum + part.qty, 0)} parts · {plan.drawers.length} drawers{sheetSummary ? ` · sheets: ${sheetSummary}` : ''}</span> : <span>Measurements need attention</span>}
             <span className="wb-status-end">{plan && plan.errors.length > 0 ? `${plan.errors.length} to fix` : 'No errors'}</span>
@@ -3540,3 +3584,19 @@ function DrawerSection({ plan, config, fmt }: { plan: DrawerPlan; config: Drawer
   );
 }
 
+/** Where a saved design is used: each built-in project, and how many of its copies are placed in the room. */
+function DesignUsageNote({ usage }: { usage: LibraryDrawerDesign['used_in'] }) {
+  if (usage.length === 0) return <span className="design-usage is-muted">Not used in any room yet</span>;
+  return (
+    <span className="design-usage">
+      Used in{' '}
+      {usage.map((u, i) => (
+        <span key={u.project_id}>
+          {i > 0 && ', '}
+          <Link to={`/built-ins/projects/${u.project_id}?step=layout`}>{u.project_name}</Link>
+          {` (${u.copies === 1 ? (u.placed ? 'placed' : 'not placed') : `${u.placed} of ${u.copies} placed`})`}
+        </span>
+      ))}
+    </span>
+  );
+}

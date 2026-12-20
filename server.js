@@ -439,6 +439,12 @@ db.exec(`
   WHERE source_key IS NOT NULL
 `);
 
+// A saved built-in design can be locked against accidental edits (Built-in Studio).
+const drawerDesignCols = new Set(db.prepare(`PRAGMA table_info(drawer_designs)`).all().map(c => c.name));
+if (!drawerDesignCols.has('locked')) {
+  db.exec(`ALTER TABLE drawer_designs ADD COLUMN locked INTEGER NOT NULL DEFAULT 0 CHECK (locked IN (0, 1))`);
+}
+
 db.prepare(`
   INSERT OR IGNORE INTO auth_state (id, session_generation, accept_legacy_tokens)
   VALUES (1, ?, ?)
@@ -707,6 +713,14 @@ function buildStmts(db) {
     WHERE id = @id
   `),
   deleteLibraryDrawerDesign: db.prepare(`DELETE FROM drawer_designs WHERE id = ?`),
+  setLibraryDrawerDesignLocked: db.prepare(`UPDATE drawer_designs SET locked = @locked WHERE id = @id`),
+  // Where each saved built-in design is used: one row per project, with how many copies and how many are placed.
+  listDrawerDesignUsage: db.prepare(`
+    SELECT c.design_id, p.id AS project_id, p.name AS project_name,
+      COUNT(*) AS copies, SUM(c.placement IS NOT NULL) AS placed
+    FROM builtin_project_cabinets c JOIN builtin_projects p ON p.id = c.project_id
+    GROUP BY c.design_id, p.id ORDER BY p.name COLLATE NOCASE, p.id
+  `),
 
   // ── Built-in Studio projects ─────────────────────────────────────────────────
   listBuiltinProjects: db.prepare(`
@@ -723,7 +737,7 @@ function buildStmts(db) {
   touchBuiltinProject:  db.prepare(`UPDATE builtin_projects SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`),
   deleteBuiltinProject: db.prepare(`DELETE FROM builtin_projects WHERE id = ?`),
   listBuiltinCabinets:  db.prepare(`
-    SELECT c.*, d.name AS design_name, d.design AS design_json, d.updated_at AS design_updated_at
+    SELECT c.*, d.name AS design_name, d.design AS design_json, d.updated_at AS design_updated_at, d.locked AS design_locked
     FROM builtin_project_cabinets c JOIN drawer_designs d ON d.id = c.design_id
     WHERE c.project_id = ? ORDER BY c.sort_order, c.id
   `),
@@ -3547,12 +3561,25 @@ const libraryDesignRow = (row) => {
   return { id: row.id, name: row.name, design, created_at: row.created_at, updated_at: row.updated_at };
 };
 
+/** Built-in designs also carry their lock and the projects that use them. */
+function drawerUsageByDesign(stmts) {
+  const map = new Map();
+  for (const u of stmts.listDrawerDesignUsage.all()) {
+    if (!map.has(u.design_id)) map.set(u.design_id, []);
+    map.get(u.design_id).push({ project_id: u.project_id, project_name: u.project_name, copies: u.copies, placed: u.placed });
+  }
+  return map;
+}
+const lockableRow = (row, usage) => ({ ...libraryDesignRow(row), locked: row.locked === 1, used_in: usage.get(row.id) ?? [] });
+const LOCKED_ERROR = 'This design is locked. Unlock it in the Built-in Studio to change it.';
+
 /**
  * A builder's design library (/api/<kind>-designs) and the design saved on a
  * project (/api/projects/:id/<kind>-design), backed by its own table and column.
  * `stmt` names the builder's prepared statements, e.g. 'Shelf' → listLibraryShelfDesigns.
  */
-function registerDesignRoutes(kind, stmt, column) {
+function registerDesignRoutes(kind, stmt, column, { lockable = false } = {}) {
+  const toRow = (req, row) => (lockable ? lockableRow(row, drawerUsageByDesign(req.stmts)) : libraryDesignRow(row));
   app.get(`/api/projects/:id/${kind}-design`, (req, res) => {
     const row = req.stmts[`get${stmt}Design`].get(Number(req.params.id));
     if (!row) return res.status(404).json({ error: 'Project not found' });
@@ -3562,13 +3589,14 @@ function registerDesignRoutes(kind, stmt, column) {
   });
 
   app.get(`/api/${kind}-designs`, (req, res) => {
-    res.json(req.stmts[`listLibrary${stmt}Designs`].all().map(libraryDesignRow));
+    const usage = lockable ? drawerUsageByDesign(req.stmts) : null;
+    res.json(req.stmts[`listLibrary${stmt}Designs`].all().map(row => (lockable ? lockableRow(row, usage) : libraryDesignRow(row))));
   });
 
   app.get(`/api/${kind}-designs/:id`, (req, res) => {
     const row = req.stmts[`getLibrary${stmt}Design`].get(Number(req.params.id));
     if (!row) return res.status(404).json({ error: 'Design not found' });
-    res.json(libraryDesignRow(row));
+    res.json(toRow(req, row));
   });
 
   app.post(`/api/${kind}-designs`, (req, res) => {
@@ -3576,22 +3604,36 @@ function registerDesignRoutes(kind, stmt, column) {
     const problem = checkLibraryDesign(name, design);
     if (problem) return res.status(problem === 'design is too large' ? 413 : 400).json({ error: problem });
     const info = req.stmts[`insertLibrary${stmt}Design`].run({ name: name.trim(), design: JSON.stringify(design) });
-    res.status(201).json(libraryDesignRow(req.stmts[`getLibrary${stmt}Design`].get(info.lastInsertRowid)));
+    res.status(201).json(toRow(req, req.stmts[`getLibrary${stmt}Design`].get(info.lastInsertRowid)));
   });
 
   app.put(`/api/${kind}-designs/:id`, (req, res) => {
     const id = Number(req.params.id);
     const existing = req.stmts[`getLibrary${stmt}Design`].get(id);
     if (!existing) return res.status(404).json({ error: 'Design not found' });
-    const name = req.body?.name ?? existing.name;
-    const design = req.body?.design ?? JSON.parse(existing.design);
-    const problem = checkLibraryDesign(name, design);
-    if (problem) return res.status(problem === 'design is too large' ? 413 : 400).json({ error: problem });
-    req.stmts[`updateLibrary${stmt}Design`].run({ id, name: name.trim(), design: JSON.stringify(design) });
-    res.json(libraryDesignRow(req.stmts[`getLibrary${stmt}Design`].get(id)));
+    const locked = req.body?.locked;
+    if (locked !== undefined && (!lockable || typeof locked !== 'boolean')) {
+      return res.status(400).json({ error: lockable ? 'locked must be true or false' : 'this design can’t be locked' });
+    }
+    const changing = req.body?.name !== undefined || req.body?.design !== undefined;
+    // A locked design takes no edits, even in the same request that unlocks it: unlock first.
+    if (changing && lockable && existing.locked === 1) return res.status(409).json({ error: LOCKED_ERROR, locked: true });
+    if (changing && locked === true) return res.status(400).json({ error: 'Lock a design in its own request, not with an edit' });
+    if (changing) {
+      const name = req.body?.name ?? existing.name;
+      const design = req.body?.design ?? JSON.parse(existing.design);
+      const problem = checkLibraryDesign(name, design);
+      if (problem) return res.status(problem === 'design is too large' ? 413 : 400).json({ error: problem });
+      req.stmts[`updateLibrary${stmt}Design`].run({ id, name: name.trim(), design: JSON.stringify(design) });
+    }
+    if (locked !== undefined) req.stmts[`setLibrary${stmt}DesignLocked`].run({ id, locked: locked ? 1 : 0 });
+    res.json(toRow(req, req.stmts[`getLibrary${stmt}Design`].get(id)));
   });
 
   app.delete(`/api/${kind}-designs/:id`, (req, res) => {
+    if (lockable && req.stmts[`getLibrary${stmt}Design`].get(Number(req.params.id))?.locked === 1) {
+      return res.status(409).json({ error: LOCKED_ERROR, locked: true });
+    }
     const info = req.stmts[`deleteLibrary${stmt}Design`].run(Number(req.params.id));
     if (info.changes === 0) return res.status(404).json({ error: 'Design not found' });
     res.json({ success: true });
@@ -3645,7 +3687,7 @@ app.put('/api/projects/:id/build-progress', (req, res) => {
   req.stmts.saveBuildProgress.run({ id, progress: JSON.stringify(progress) });
   res.json({ progress });
 });
-registerDesignRoutes('drawer', 'Drawer', 'drawer_design');
+registerDesignRoutes('drawer', 'Drawer', 'drawer_design', { lockable: true });
 
 // ── Built-in Studio projects ──────────────────────────────────────────────────
 // A project groups saved built-in designs (drawer_designs) and may hold one room.
@@ -3695,7 +3737,7 @@ const builtinCabinetRow = (row) => ({
   design_id: row.design_id,
   label: row.label,
   placement: parseJson(row.placement),
-  design: { id: row.design_id, name: row.design_name, design: parseJson(row.design_json), updated_at: row.design_updated_at },
+  design: { id: row.design_id, name: row.design_name, design: parseJson(row.design_json), updated_at: row.design_updated_at, locked: row.design_locked === 1 },
 });
 
 function builtinProjectBody(stmts, row) {

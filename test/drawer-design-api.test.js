@@ -160,3 +160,45 @@ test('build progress is saved per project and per guide, and checked', async () 
   const demo = await request(`/api/projects/${id}/build-progress`, { user: null, method: 'PUT', body: { kind: 'drawer', done: [] }, headers: { 'X-Demo': '1' } });
   assert.equal(demo.status, 403);
 });
+
+test('a locked built-in design refuses edits and deletion, and lists where it is used', async () => {
+  const created = await (await request('/api/drawer-designs', { method: 'POST', body: { name: 'Base cabinet', design } })).json();
+  assert.equal(created.locked, false);
+  assert.deepEqual(created.used_in, []);
+
+  const projectRes = await request('/api/builtin-projects', { method: 'POST', body: { name: 'Office' } });
+  assert.equal(projectRes.status, 201);
+  const project = await projectRes.json();
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await request(`/api/builtin-projects/${project.id}/cabinets`, { method: 'POST', body: { design_id: created.id } })).status, 201);
+  }
+
+  const lockedRes = await request(`/api/drawer-designs/${created.id}`, { method: 'PUT', body: { locked: true } });
+  assert.equal(lockedRes.status, 200);
+  const locked = await lockedRes.json();
+  assert.equal(locked.locked, true);
+  assert.deepEqual(locked.used_in, [{ project_id: project.id, project_name: 'Office', copies: 2, placed: 0 }]);
+  assert.equal(locked.updated_at, created.updated_at, 'locking is not an edit');
+
+  const wider = { ...design, config: { ...design.config, width: 30 } };
+  for (const body of [{ design: wider }, { name: 'Renamed' }, { design: wider, locked: false }]) {
+    const res = await request(`/api/drawer-designs/${created.id}`, { method: 'PUT', body });
+    assert.equal(res.status, 409, JSON.stringify(body));
+    assert.equal((await res.json()).locked, true);
+  }
+  assert.equal((await request(`/api/drawer-designs/${created.id}`, { method: 'DELETE' })).status, 409);
+  assert.equal((await request(`/api/drawer-designs/${created.id}`, { method: 'PUT', body: { locked: 'yes' } })).status, 400);
+
+  const listed = (await (await request('/api/drawer-designs')).json()).find(d => d.id === created.id);
+  assert.equal(listed.locked, true);
+  assert.equal(listed.used_in[0].copies, 2);
+  const cabinets = (await (await request(`/api/builtin-projects/${project.id}`)).json()).cabinets;
+  assert.ok(cabinets.every(c => c.design.locked === true), 'a project sees its cabinets are locked');
+
+  assert.equal((await request(`/api/drawer-designs/${created.id}`, { method: 'PUT', body: { locked: false } })).status, 200);
+  const edited = await (await request(`/api/drawer-designs/${created.id}`, { method: 'PUT', body: { design: wider } })).json();
+  assert.equal(edited.design.config.width, 30);
+  assert.equal((await request(`/api/drawer-designs/${created.id}`, { method: 'PUT', body: { design, locked: true } })).status, 400, 'lock on its own');
+  assert.equal((await request(`/api/shelf-designs/1`, { method: 'PUT', body: { locked: true } })).status === 200, false, 'shelf designs have no lock');
+  assert.equal((await request(`/api/drawer-designs/${created.id}`, { method: 'DELETE' })).status, 200);
+});

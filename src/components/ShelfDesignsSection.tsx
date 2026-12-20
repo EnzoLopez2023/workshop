@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Archive, Pencil, Plus, Rows3, Trash2 } from 'lucide-react';
+import { Archive, Lock, Pencil, Plus, Rows3, Trash2 } from 'lucide-react';
 import { Button, SectionRail } from './ui';
 import { deleteLibraryDrawerDesign, deleteLibraryShelfDesign, listLibraryDrawerDesigns, listLibraryShelfDesigns } from '../services/api';
 import { isDemoMode } from '../demo/demoMode';
@@ -8,7 +8,10 @@ import { buildShelfPlan, formatLength, readSavedShelfDesign } from '../lib/shelv
 import { designThumbnailSvg, thumbnailDataUrl } from '../lib/shelfTemplates';
 import { BASE_LABELS, buildDrawerPlan, readSavedDrawerDesign } from '../lib/drawerUnit';
 import { drawerThumbnailDataUrl } from '../lib/drawerTemplates';
-import type { LibraryShelfDesign } from '../types/project';
+import type { LibraryDrawerDesign, LibraryShelfDesign } from '../types/project';
+
+/** Built-in designs carry a lock and where they're used; shelf designs don't. */
+const lockInfo = (entry: LibraryShelfDesign) => ('locked' in entry ? entry as LibraryDrawerDesign : null);
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; designs: LibraryShelfDesign[] };
 
@@ -134,13 +137,27 @@ function DesignsSection({ id, title, icon, path, builder, noun, list, remove: re
         <div className="shelf-designs-grid">
           {designs.map(entry => {
             const info = describe(entry);
+            const lockable = lockInfo(entry);
+            const locked = Boolean(lockable?.locked);
             return (
               <article key={entry.id} className="card shelf-design-card">
                 <Link to={`${path}?design=${entry.id}`} aria-label={`Edit ${entry.name}`}>
                   {info ? <img src={info.thumb} alt="" /> : <span className="shelf-library-nothumb" aria-hidden="true" />}
                 </Link>
-                <h3>{entry.name}</h3>
+                <h3>
+                  {entry.name}
+                  {locked && <Lock size={14} className="shelf-design-card-lock" aria-label="Locked" />}
+                </h3>
                 <p>{info ? info.summary : 'This design can’t be read'}</p>
+                {lockable && (
+                  <p className="shelf-design-card-usage">
+                    {lockable.used_in.length === 0
+                      ? 'Not used in any room yet'
+                      : <>Used in {lockable.used_in.map((u, i) => (
+                          <span key={u.project_id}>{i > 0 && ', '}<Link to={`/built-ins/projects/${u.project_id}?step=layout`}>{u.project_name}</Link></span>
+                        ))}</>}
+                  </p>
+                )}
                 <p>{savedOn(entry.updated_at)}</p>
                 <div className="shelf-design-card-actions">
                   {confirmDelete === entry.id ? (
@@ -151,9 +168,9 @@ function DesignsSection({ id, title, icon, path, builder, noun, list, remove: re
                   ) : (
                     <>
                       <Button onClick={() => navigate(`${path}?design=${entry.id}`)} disabled={!info}>
-                        <Pencil size={16} aria-hidden="true" /> Edit
+                        {locked ? <Lock size={16} aria-hidden="true" /> : <Pencil size={16} aria-hidden="true" />} {locked ? 'Open' : 'Edit'}
                       </Button>
-                      {!demo && (
+                      {!demo && !locked && (
                         <Button variant="ghost" onClick={() => setConfirmDelete(entry.id)} aria-label={`Delete ${entry.name}`}>
                           <Trash2 size={17} aria-hidden="true" />
                         </Button>

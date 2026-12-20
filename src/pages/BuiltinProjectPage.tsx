@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, Box, Copy, ExternalLink, LayoutGrid, MapPin, Pencil, Plus, RotateCcw, RotateCw, Trash2, Undo2,
+  AlertTriangle, ArrowLeft, Box, Copy, ExternalLink, LayoutGrid, Lock, MapPin, Pencil, Plus, RotateCcw, RotateCw, Trash2, Undo2,
 } from 'lucide-react';
 import { Button, IconButton, PageFrame, SegmentedControl, StatePanel } from '../components/ui';
 import RoomEditor from '../components/RoomEditor';
@@ -203,7 +203,7 @@ export default function BuiltinProjectPage() {
   const planCabinets: PlanCabinet[] = useMemo(() => (project?.cabinets ?? []).flatMap(c => {
     const model = models.get(c.design_id);
     const placement = placements.get(c.id);
-    return model && placement ? [{ id: c.id, label: labelFor.get(c.id) ?? c.design.name, placement, box: model.box, wallHung: model.wallHung, outline: model.outline, pieces: model.pieces }] : [];
+    return model && placement ? [{ id: c.id, label: labelFor.get(c.id) ?? c.design.name, placement, box: model.box, wallHung: model.wallHung, outline: model.outline, pieces: model.pieces, locked: c.design.locked }] : [];
   }), [project?.cabinets, models, placements, labelFor]);
 
   const issues = useMemo(() => (room ? layoutIssues(room, planCabinets, fmt) : []), [room, planCabinets, fmt]);
@@ -274,6 +274,10 @@ export default function BuiltinProjectPage() {
     const p = placements.get(cabinetId);
     if (!room || !cabinet || !model || !p || resizing) return;
     const name = labelFor.get(cabinetId) ?? cabinet.design.name;
+    if (cabinet.design.locked) {
+      setError(`“${cabinet.design.name}” is locked, so ${name} can’t be resized here. Unlock it in the Built-in Studio first.`);
+      return;
+    }
     const result = resizeDesign(cabinet.design.design, axis, target);
     if ('error' in result) {
       setError(`${name} can’t be ${fmt(target)} ${axis === 'width' ? 'wide' : 'deep'}: ${result.error.replace(/\.$/, '')}.`);
@@ -481,8 +485,9 @@ export default function BuiltinProjectPage() {
                         <small>{model ? model.summary : 'This design can’t be built as saved — open it in the Studio to fix it.'}{c.label ? ` · ${c.design.name}` : ''}</small>
                       </div>
                       <span className="builtin-row-actions">
-                        <Link className="btn btn-ghost" to={`/built-ins?design=${c.design_id}`} title="Edit this design in the Built-in Studio — every copy updates">
-                          <ExternalLink size={16} aria-hidden="true" /> Edit design
+                        <Link className="btn btn-ghost" to={`/built-ins?design=${c.design_id}`}
+                          title={c.design.locked ? 'This design is locked — open it in the Built-in Studio to unlock it' : 'Edit this design in the Built-in Studio — every copy updates'}>
+                          {c.design.locked ? <Lock size={16} aria-hidden="true" /> : <ExternalLink size={16} aria-hidden="true" />} {c.design.locked ? 'Locked design' : 'Edit design'}
                         </Link>
                         {!demo && (
                           <>
@@ -568,7 +573,10 @@ export default function BuiltinProjectPage() {
                   >
                     {model ? <img src={model.thumb} alt="" draggable={false} /> : <span className="shelf-library-nothumb" aria-hidden="true" />}
                     <span>
-                      <strong>{labelFor.get(c.id)}</strong>
+                      <strong>
+                        {labelFor.get(c.id)}
+                        {c.design.locked && <Lock size={12} className="builtin-design-lock" aria-label="Locked design" />}
+                      </strong>
                       <small>{model ? model.summary : 'Can’t be built as saved'}</small>
                     </span>
                     {!demo && model && (placed ? (
@@ -607,7 +615,13 @@ export default function BuiltinProjectPage() {
                 <div className="builtin-selection" aria-label={`${labelFor.get(selectedCabinet.id)} selected`}>
                   <strong>{labelFor.get(selectedCabinet.id)}</strong>
                   {selectedRect && <small>{fmt(selectedRect.x0)} from left · {fmt(selectedRect.y0)} from top</small>}
-                  {selectedModel && (
+                  {selectedModel && selectedCabinet.design.locked && (
+                    <span className="builtin-size-locked" title="This design is locked. Unlock it in the Built-in Studio to resize it.">
+                      <Lock size={14} aria-hidden="true" />
+                      {fmt(selectedModel.box.maxX - selectedModel.box.minX)} W × {fmt(selectedModel.box.maxZ - selectedModel.box.minZ)} D · locked design
+                    </span>
+                  )}
+                  {selectedModel && !selectedCabinet.design.locked && (
                     <span
                       className="builtin-size-fields"
                       aria-busy={resizing}

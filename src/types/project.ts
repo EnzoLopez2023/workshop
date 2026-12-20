@@ -148,8 +148,20 @@ export interface LibraryShelfDesign {
   updated_at: string;
 }
 
-/** A named design in the Drawer Builder library (same shape as a shelf design). */
-export type LibraryDrawerDesign = LibraryShelfDesign;
+/** A project that uses a saved built-in design: how many copies, and how many are placed in its room. */
+export interface DrawerDesignUsage {
+  project_id: number;
+  project_name: string;
+  copies: number;
+  placed: number;
+}
+
+/** A named design in the Built-in Studio library: a shelf design's shape plus its lock and where it's used. */
+export interface LibraryDrawerDesign extends LibraryShelfDesign {
+  /** Locked designs refuse edits, renames, resizing from a layout, and deletion until unlocked. */
+  locked: boolean;
+  used_in: DrawerDesignUsage[];
+}
 
 /** A Built-in Studio project as listed: its cabinets are counted, not loaded. */
 export interface BuiltinProjectSummary {
@@ -175,7 +187,7 @@ export interface BuiltinProjectCabinet {
   design_id: number;
   label: string;
   placement: BuiltinPlacement | null;
-  design: { id: number; name: string; design: unknown; updated_at: string };
+  design: { id: number; name: string; design: unknown; updated_at: string; locked: boolean };
 }
 
 export interface BuiltinProject {

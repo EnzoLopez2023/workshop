@@ -25,6 +25,8 @@ export interface PlanCabinet {
   outline?: [number, number][] | null;
   /** The same L as rectangles in model x and z, so snapping goes by its real footprint. */
   pieces?: { x0: number; x1: number; z0: number; z1: number }[] | null;
+  /** Its saved design is locked: no resize handles. */
+  locked?: boolean;
 }
 
 interface Props {
@@ -418,7 +420,7 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
       {/* Edge handles on the selected cabinet: drag one to make it wider or deeper. */}
       {(() => {
         const c = editable && onResize && !drag?.moved ? cabinets.find(x => x.id === selectedId) : undefined;
-        if (!c) return null;
+        if (!c || c.locked) return null;
         const r = placedRect(c.placement, c.box);
         const thick = fs * 0.5 / zoom;
         const len = (span: number) => Math.min(fs * 2.4 / zoom, span * 0.5);

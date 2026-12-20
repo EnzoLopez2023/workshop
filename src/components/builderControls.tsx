@@ -1,6 +1,6 @@
 // Form controls and drawing helpers shared by the Shelf Builder and Drawer Builder.
 
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { AlertCircle, AlertTriangle, ChevronDown, ChevronRight, Lock, Minus, Plus } from 'lucide-react';
 import { autoUpdate, flip, FloatingPortal, offset, shift, useDismiss, useFloating, useFocus, useHover, useInteractions, useRole } from '@floating-ui/react';
 import { IconButton } from './ui';
@@ -122,16 +122,24 @@ export function Toggle({
 }
 
 /** A collapsible group of properties in the workbench inspector. */
+/** True while the open design is locked: every inspector section's fields are disabled (the headings still fold). */
+export const InspectorLockContext = createContext(false);
+
 export function InspectorSection({ id, title, open, onToggle, children }: {
   id: string; title: string; open: boolean; onToggle: () => void; children: React.ReactNode;
 }) {
+  const locked = useContext(InspectorLockContext);
   return (
     <div className={`wb-section${open ? ' is-open' : ''}`} id={id}>
       <button type="button" className="wb-section-head" aria-expanded={open} onClick={onToggle}>
         {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
         {title}
       </button>
-      {open && <div className="wb-section-body">{children}</div>}
+      {open && (
+        <div className="wb-section-body">
+          {locked ? <fieldset className="wb-lock-fieldset" disabled>{children}</fieldset> : children}
+        </div>
+      )}
     </div>
   );
 }

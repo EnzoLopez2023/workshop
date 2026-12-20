@@ -7563,6 +7563,74 @@ tbody td {
   color: var(--color-warning);
 }
 
+.shelf-design-status.is-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: color-mix(in srgb, var(--color-action) 14%, var(--color-surface));
+  color: var(--color-action);
+}
+
+/* Where a saved built-in design is used (Studio design bar, Projects page cards). */
+.design-usage,
+.shelf-design-card-usage {
+  color: var(--color-muted);
+  font-size: 0.8rem;
+}
+
+.shelf-design-card h3 .shelf-design-card-lock,
+.builtin-palette-item .builtin-design-lock {
+  display: inline-block;
+  margin-left: 6px;
+  color: var(--color-action);
+  vertical-align: -1px;
+}
+
+/* A locked design's settings: the fieldset only disables, it draws nothing. */
+.wb-lock-fieldset {
+  display: contents;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wb-lock-fieldset:disabled :is(input, select, textarea, button),
+.drawer-build-kind:disabled .shelf-chip {
+  cursor: not-allowed;
+}
+
+/* display: contents draws no box, so dim its children instead. */
+.wb-lock-fieldset:disabled > *,
+.drawer-build-kind:disabled {
+  opacity: 0.72;
+}
+
+.wb-lock-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-default);
+  background: color-mix(in srgb, var(--color-action) 10%, var(--color-surface));
+  color: var(--color-action);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.wb-lock-note > span {
+  flex: 1;
+}
+
+.builtin-size-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
 .shelf-design-bar-actions,
 .shelf-design-bar-form {
   display: flex;
