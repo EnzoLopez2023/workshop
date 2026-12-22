@@ -896,15 +896,18 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
   // 13b ── Desk top
   if (plan.desk) {
     const dk = plan.desk;
-    const layers = config.desk?.topLayers ?? 1;
+    const slab = config.desk?.topMaterial === 'butcher';
+    const layers = slab ? 1 : config.desk?.topLayers ?? 1;
     steps.push({
       id: 'desk',
       title: 'Put the desk top on',
       summary: `${f(dk.width)} × ${f(dk.depth)}, ${f(dk.topThickness)} thick, ${f(dk.knee)} of knee space.`,
       instructions: [
+        ...(slab ? ['Cut the butcher block to size, ease the edges, and seal both faces so it moves evenly.'] : []),
         ...(layers === 2 ? ['Glue the two top layers face to face and screw them together every 8″ from underneath; let it set flat.'] : []),
         `Stand the unit${plan.unitCount === 2 ? 's' : ''} in place${plan.unitCount === 2 ? ` with their outside faces at the desk ends, ${f(dk.knee)} apart` : ''}, backs in line.`,
         'Lay the top on with its back edge flush with the units’ backs, then screw up through each unit’s top panel — 8 screws per unit, short enough not to come through.',
+        ...(slab ? ['Drill those holes in the units’ tops oversize and use washers, so the solid wood can move with the seasons.'] : []),
         ...(dk.openEnd?.kind === 'legs' ? [
           `With the top upside down, screw the two leg plates under the ${dk.openEnd.side} end, ${f(DESK_LEG_INSET)} in from the end and the front and back edges; thread the legs in, then turn the desk over onto the unit.`,
         ] : dk.openEnd?.kind === 'ledger' ? [

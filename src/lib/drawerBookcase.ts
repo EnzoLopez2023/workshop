@@ -3,6 +3,7 @@
 // Builder's model (bays, fixed and adjustable shelves, doors, back), generated from
 // these settings and then named and placed on the cabinet.
 
+import { MIN_SLAB } from './drawerTable.ts';
 import { buildShelfPlan, fitsSheet, formatLength, shelfSolids, type LengthUnit, type ShelfConfig, type ShelfPart, type ShelfPlan, type Solid } from './shelving.ts';
 import { sagCheck } from './shelfEstimate.ts';
 
@@ -271,7 +272,7 @@ export function buildBookcase(bk: BookcaseConfig, ctx: BookcaseContext): Bookcas
         material: 'plywood' });
       if (!fitsSheet(length, depth)) errors.push(`The ${f(length)} × ${f(depth)} countertop is bigger than a 4 × 8 sheet — use butcher block, or make it smaller.`);
     } else {
-      if (c.thickness < 0.75 || c.thickness > 2) errors.push(`A ${f(c.thickness)} butcher-block top is outside ${f(3 / 4)}–${f(2)}.`);
+      if (c.thickness < MIN_SLAB || c.thickness > 2) errors.push(`A ${f(c.thickness)} butcher-block top is outside ${f(3 / 4)}–${f(2)}.`);
       parts.push({ name: 'Countertop (butcher block)', qty: 1, length, width: depth, thickness: c.thickness,
         note: 'Bought to size or cut from a slab; fastened with figure-8 clips so it can move', material: 'solid' });
     }

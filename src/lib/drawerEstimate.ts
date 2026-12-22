@@ -1,7 +1,7 @@
 // Hardware list and cost estimate for the Drawer Builder. Quantities come from
 // the plan; prices are rough placeholders the user overrides with what they pay.
 
-import { boxedDrawers, doorView, pullHoles, shakerRail, SLIDE_CAPACITY_LB, type DrawerConfig, type DrawerPlan, type PullHardware } from './drawerUnit.ts';
+import { boxedDrawers, doorView, pullHoles, shakerRail, SLIDE_CAPACITY_LB, TOP_WOODS, type DrawerConfig, type DrawerPlan, type PullHardware } from './drawerUnit.ts';
 import { hardwareList, quantityLabel, type HardwareItem, type PriceKey } from './shelfEstimate.ts';
 import { formatLength, type LengthUnit } from './shelving.ts';
 
@@ -157,12 +157,15 @@ export function drawerHardwareList(plan: DrawerPlan, config: DrawerConfig, units
       note: `Steel, with a crossbar between them${tbl.corner ? ' along the back and the return' : ''}; screwed up into the top.`, priceKey: 'tableFrame',
       url: amazonSearch(`${kind.toLowerCase()} table legs ${Math.round(tbl.height)} inch`) });
   }
-  // A butcher-block top is bought: one slab per top piece.
+  // A butcher-block top is bought: one slab per top piece, in the wood picked for it.
+  const topWood = TOP_WOODS.find(w => w.id === config.finish?.top);
+  const slabName = topWood ? `${topWood.label} butcher-block` : 'Butcher-block';
+  const slabUrl = amazonSearch(`${topWood ? `${topWood.label.toLowerCase()} ` : ''}butcher block countertop`);
   if (tbl?.material === 'butcher') {
     for (const top of tbl.tops) {
       const [a, b] = [top.x1 - top.x0, top.z1 - top.z0];
-      items.push({ key: `butcher-block-${top.name}`, name: `Butcher-block ${top.name === 'Return top' ? 'return top' : 'table top'}, ${f(Math.max(a, b))} × ${f(Math.min(a, b))} × ${f(tbl.topThickness)}`, qty: 1, unit: 'ea',
-        note: 'Buy it at least this size and cut it down; seal both faces.', priceKey: 'butcherBlock', url: amazonSearch('butcher block countertop') });
+      items.push({ key: `butcher-block-${top.name}`, name: `${slabName} ${top.name === 'Return top' ? 'return top' : 'table top'}, ${f(Math.max(a, b))} × ${f(Math.min(a, b))} × ${f(tbl.topThickness)}`, qty: 1, unit: 'ea',
+        note: 'Buy it at least this size and cut it down; seal both faces.', priceKey: 'butcherBlock', url: slabUrl });
     }
     if (tbl.support === 'panels') items.push({ key: 'figure8', name: 'Figure-8 tabletop fasteners', qty: 4 * tbl.supports.length, unit: 'ea', note: 'Let the solid-wood top move with the seasons.', priceKey: 'figure8' });
   }
@@ -173,7 +176,7 @@ export function drawerHardwareList(plan: DrawerPlan, config: DrawerConfig, units
   // Top and bottom into each side: 4 screws per joint end. A desk top is screwed down
   // through each unit's top (8 per unit), and a double top is screwed together every 8".
   const desk = plan.desk;
-  const laminate = desk && config.desk?.topLayers === 2 && desk.table?.material !== 'butcher' ? Math.ceil(desk.width / 8) * Math.ceil(desk.depth / 8) : 0;
+  const laminate = desk && config.desk?.topLayers === 2 && config.desk.topMaterial !== 'butcher' ? Math.ceil(desk.width / 8) * Math.ceil(desk.depth / 8) : 0;
   // Each partition is screwed through the top and bottom: 4 at each end.
   // A toe-kick base adds 8: the case down onto a plinth, or the kick board and nailer between the sides.
   // A screwed-in back: every 8" into the top, bottom and partitions, and through the sides into its edges.
@@ -209,7 +212,7 @@ export function drawerHardwareList(plan: DrawerPlan, config: DrawerConfig, units
     qty: boxes(caseScrews, 100),
     unit: 'box of 100',
     uses: caseScrews,
-    note: desk ? 'Case corners, the desk top through each unit’s top, and the two top layers together.'
+    note: desk ? `Case corners, the desk top through each unit’s top${laminate ? ', and the two top layers together' : ''}.`
       : ct?.material === 'plywood' ? `${plan.pocket ? 'The countertop up through the top stretchers' : 'Top stretchers and bottom into the sides, and the countertop up through the stretchers'}${ct.layers === 2 ? ', and its two layers together' : ''}. Pre-drill and countersink.`
         : plan.topStretchers ? 'Top stretchers and bottom into the sides. Pre-drill and countersink.' : 'Top and bottom into the sides. Pre-drill and countersink.',
     priceKey: 'caseScrews',
@@ -226,8 +229,23 @@ export function drawerHardwareList(plan: DrawerPlan, config: DrawerConfig, units
     });
   }
   if (ct?.material === 'butcher') {
-    items.push({ key: 'butcher-block', name: `Butcher-block countertop, ${f(ct.x1 - ct.x0)} × ${f(ct.z1 - ct.z0)}`, qty: 1, unit: 'ea', note: 'Buy it at least this size and cut it down; seal both faces.', priceKey: 'butcherBlock', url: amazonSearch('butcher block countertop') });
+    items.push({ key: 'butcher-block', name: `${slabName} countertop, ${f(ct.x1 - ct.x0)} × ${f(ct.z1 - ct.z0)}`, qty: 1, unit: 'ea', note: 'Buy it at least this size and cut it down; seal both faces.', priceKey: 'butcherBlock', url: slabUrl });
     items.push({ key: 'figure8', name: 'Figure-8 tabletop fasteners', qty: 8, unit: 'ea', note: 'On the top stretchers; they let a solid-wood top move with the seasons.', priceKey: 'figure8' });
+  }
+
+  if (desk && !desk.table && config.desk?.topMaterial === 'butcher') {
+    items.push({ key: 'butcher-block', name: `${slabName} desk top, ${f(desk.width)} × ${f(desk.depth)} × ${f(desk.topThickness)}`, qty: 1, unit: 'ea', note: 'Buy it at least this size and cut it down; seal both faces.', priceKey: 'butcherBlock', url: slabUrl });
+  }
+  // A wall run's slabs, with or without uppers, and the return's round a corner.
+  if (plan.run?.countertop.material === 'butcher') {
+    const c = plan.run.countertop;
+    const rt = plan.run.corner?.countertop;
+    items.push({ key: 'butcher-block', name: `${slabName} countertop, ${f((c.x1 - c.x0) / c.pieces)} × ${f(c.z1 - c.z0)}`, qty: c.pieces, unit: 'ea', note: 'Buy each slab at least this size; seal both faces.', priceKey: 'butcherBlock', url: slabUrl });
+    if (rt) {
+      const slab = plan.parts.find(p => p.name.startsWith('Return countertop'));
+      if (slab) items.push({ key: 'butcher-block-return', name: `${slabName} return countertop, ${f(slab.length)} × ${f(slab.width)}`, qty: slab.qty, unit: 'ea', note: 'Buy each slab at least this size; seal both faces.', priceKey: 'butcherBlock', url: slabUrl });
+    }
+    items.push({ key: 'figure8', name: 'Figure-8 tabletop fasteners', qty: 4 + 4 * plan.run.cabinetCount, unit: 'ea', note: 'Let a solid-wood top move with the seasons.', priceKey: 'figure8' });
   }
 
   // Each front is screwed on from inside the box: 4 screws, short enough not to poke through.
@@ -285,11 +303,6 @@ export function drawerHardwareList(plan: DrawerPlan, config: DrawerConfig, units
       const inches = runCrown.reduce((sum, p) => sum + p.qty * p.length, 0);
       items.push({ key: 'crown', name: `Crown molding, ${f(plan.run.crown.height)}`, qty: Math.ceil(inches * 1.1 / 12), unit: 'ft', note: 'Across the whole run, plus 10% for the cuts and any splice.', priceKey: 'crownFt', url: amazonSearch(`crown molding ${Math.round(plan.run.crown.height * 4) / 4} inch`) });
     }
-    const runButcher = plan.run?.countertop.material === 'butcher' ? plan.run.countertop : null;
-    if (runButcher) {
-      items.push({ key: 'butcher-block', name: `Butcher-block countertop, ${f((runButcher.x1 - runButcher.x0) / runButcher.pieces)} × ${f(runButcher.z1 - runButcher.z0)}`, qty: runButcher.pieces, unit: 'ea', note: 'Buy each slab at least this size; seal both faces.', priceKey: 'butcherBlock', url: amazonSearch('butcher block countertop') });
-      items.push({ key: 'figure8', name: 'Figure-8 tabletop fasteners', qty: 4 + 4 * plan.run!.cabinetCount, unit: 'ea', note: 'Let a solid-wood top move with the seasons.', priceKey: 'figure8' });
-    }
     const crown = plan.parts.filter(p => p.name.startsWith('Crown molding'));
     if (!plan.run && crown.length && bk.crown) {
       const inches = crown.reduce((sum, p) => sum + p.qty * p.length, 0);
@@ -297,7 +310,7 @@ export function drawerHardwareList(plan: DrawerPlan, config: DrawerConfig, units
     }
     if (!plan.run && bk.countertop?.material === 'butcher') {
       const c = bk.countertop;
-      items.push({ key: 'butcher-block', name: `Butcher-block countertop, ${f(c.x1 - c.x0)} × ${f(c.z1 - c.z0)}`, qty: 1, unit: 'ea', note: 'Buy it at least this size and cut it down; seal both faces.', priceKey: 'butcherBlock', url: amazonSearch('butcher block countertop') });
+      items.push({ key: 'butcher-block', name: `${slabName} countertop, ${f(c.x1 - c.x0)} × ${f(c.z1 - c.z0)}`, qty: 1, unit: 'ea', note: 'Buy it at least this size and cut it down; seal both faces.', priceKey: 'butcherBlock', url: slabUrl });
       items.push({ key: 'figure8', name: 'Figure-8 tabletop fasteners', qty: 8, unit: 'ea', note: 'Let a solid-wood top move with the seasons.', priceKey: 'figure8' });
     }
     if (bk.config.shelfLights) {

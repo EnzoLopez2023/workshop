@@ -34,7 +34,7 @@ import type { GridfinityBin } from './gridfinity.ts';
 import { buildRun, readRun, runToFields, RUN_COUNTERTOP, RUN_GROMMET, RUN_REPLACED, type RunConfig, type RunFields, type RunPlan } from './drawerRun.ts';
 import { bookcaseSideCut, bookcaseSolids, bookcaseToFields, buildBookcase, readBookcase, type BookcaseConfig, type BookcaseFields, type BookcasePlan } from './drawerBookcase.ts';
 import type { ToolPocket } from './drawerInserts.ts';
-import { buildTable, DEFAULT_TABLE_INSET, DEFAULT_TABLE_INSET_FRONT, DEFAULT_BUTCHER_THICKNESS, tableSolids, type TableCorner, type TablePlan, type TableSupport, type TableTopMaterial } from './drawerTable.ts';
+import { buildTable, DEFAULT_TABLE_INSET, DEFAULT_TABLE_INSET_FRONT, DEFAULT_BUTCHER_THICKNESS, MIN_SLAB, tableSolids, type TableCorner, type TablePlan, type TableSupport, type TableTopMaterial } from './drawerTable.ts';
 
 /**
  * What the case stands on. Plinth: a separate toe-kick box, set back at the front.
@@ -193,6 +193,31 @@ export function finishColors(finish: DrawerFinish | undefined): SolidColors {
   return {
     'drawer-front': hex(finish.front), door: hex(finish.front), case: hex(finish.case), back: hex(finish.case),
     ...(wood ? { top: hex(wood.hex) } : {}),
+  };
+}
+
+/** A solid-wood slab standing in for a plywood top: as thick as its layers, so nothing moves (3/4″ at least). */
+export function slabThickness(layers: 1 | 2, plywood: number): number {
+  const t = layers * plywood;
+  return t >= MIN_SLAB ? t : 0.75;
+}
+
+/**
+ * A top finished in a wood species is a solid slab of it, not the case plywood. Designs saved
+ * when the species was only a colour could say both; they read back as the slab.
+ */
+export function withWoodTop(c: DrawerConfig): DrawerConfig {
+  if (!c.finish?.top) return c;
+  const slab = (ct: CabinetCountertop): CabinetCountertop =>
+    (ct.material === 'butcher' ? ct : { ...ct, material: 'butcher', thickness: slabThickness(ct.layers, c.thickness) });
+  return {
+    ...c,
+    ...(c.countertop ? { countertop: slab(c.countertop) } : {}),
+    ...(c.bookcase ? { bookcase: { ...c.bookcase, countertop: slab(c.bookcase.countertop) } } : {}),
+    // With uppers the run's countertop is the bookcase's.
+    ...(c.run && (c.run.countertop || !c.bookcase?.enabled) ? { run: { ...c.run, countertop: slab(c.run.countertop ?? RUN_COUNTERTOP) } } : {}),
+    ...(c.desk && c.desk.topMaterial !== 'butcher'
+      ? { desk: { ...c.desk, topMaterial: 'butcher' as const, topThickness: slabThickness(c.desk.topLayers, c.thickness) } } : {}),
   };
 }
 
@@ -591,7 +616,7 @@ export interface DeskConfig {
   insetFront?: number;
   /** With no units: an L-shaped top, its return at one end. */
   corner?: TableCorner;
-  /** With no units: a butcher-block top instead of plywood, and its thickness. */
+  /** A butcher-block top instead of plywood, and its thickness. */
   topMaterial?: TableTopMaterial;
   topThickness?: number;
 }
@@ -1702,7 +1727,8 @@ export function buildDrawerPlan(config: DrawerConfig): DrawerPlan {
   if (config.desk?.enabled) {
     const dk = config.desk;
     unitCount = dk.layout === 'none' ? 0 : dk.layout === 'both' ? 2 : 1;
-    const topThickness = dk.topLayers * T;
+    const butcherTop = dk.topMaterial === 'butcher';
+    const topThickness = butcherTop ? dk.topThickness ?? DEFAULT_BUTCHER_THICKNESS : dk.topLayers * T;
     if (dk.layout === 'none') {
       // Just the top: none of the cabinet's parts, checks or drawers apply.
       const built = buildTable(dk, T, f);
@@ -1749,7 +1775,11 @@ export function buildDrawerPlan(config: DrawerConfig): DrawerPlan {
       errors.push(`Under a ${f(dk.height)} desk with a ${f(topThickness)} top, the units must be ${f(needed)} tall, but they’re ${f(H)}. ${config.frontHeights ? 'Use “Make equal” or change the fronts to fit.' : 'Change the desk height.'}`);
     }
     if (unitCount > 1) for (const p of parts) p.qty *= unitCount;
-    parts.push({
+    if (butcherTop) {
+      if (topThickness < MIN_SLAB || topThickness > 2) errors.push(`A ${f(topThickness)} butcher-block top is outside ${f(3 / 4)}–${f(2)}; ${f(1.5)} is common.`);
+      parts.push({ name: 'Desk top (butcher block)', qty: 1, length: dk.width, width: dk.depth, thickness: topThickness,
+        note: ['Bought to size or cut from a slab; screwed up through oversize holes so it can move', desk.grommets.length ? `${desk.grommets.length} × ${f(CORD_GROMMET)} cord grommet hole${desk.grommets.length === 1 ? '' : 's'}, ${f(2)} from the back edge` : ''].filter(Boolean).join('; '), material: 'solid' });
+    } else parts.push({
       name: 'Desk top', qty: dk.topLayers, length: dk.width, width: dk.depth, thickness: T,
       note: [dk.topLayers === 2 ? 'Two layers glued and screwed together' : '', desk.grommets.length ? `${desk.grommets.length} × ${f(CORD_GROMMET)} cord grommet hole${desk.grommets.length === 1 ? '' : 's'} through every layer, ${f(2)} from the back edge` : ''].filter(Boolean).join('; ') || undefined, material: 'plywood',
     });
@@ -1788,7 +1818,7 @@ export function buildDrawerPlan(config: DrawerConfig): DrawerPlan {
         material: 'plywood' });
       if (errors.length === 0 && !fitsSheet(length, depth)) errors.push(`The ${f(length)} × ${f(depth)} countertop is bigger than a 4 × 8 sheet — use butcher block, or make it smaller.`);
     } else {
-      if (c.thickness < 0.75 || c.thickness > 2) errors.push(`A ${f(c.thickness)} butcher-block top is outside ${f(3 / 4)}–${f(2)}.`);
+      if (c.thickness < MIN_SLAB || c.thickness > 2) errors.push(`A ${f(c.thickness)} butcher-block top is outside ${f(3 / 4)}–${f(2)}.`);
       parts.push({ name: 'Countertop (butcher block)', qty: 1, length, width: depth, thickness: c.thickness,
         note: 'Bought to size or cut from a slab; fastened to the top stretchers with figure-8 clips so it can move', material: 'solid' });
     }
@@ -1952,12 +1982,20 @@ export function buildDrawerPlan(config: DrawerConfig): DrawerPlan {
     }
   }
 
+  // Say which wood a solid top is, wherever its part is listed.
+  const topWood = TOP_WOODS.find(w => w.id === config.finish?.top);
+  if (topWood) {
+    for (const p of parts) {
+      if (p.name.endsWith('(butcher block)') && !p.note?.startsWith(topWood.label)) p.note = [topWood.label, p.note].filter(Boolean).join('; ');
+    }
+  }
+
   const bandingTotal = banding > 0
     ? (2 * caseHeight + 2 * interiorWidth + (k - 1) * (caseHeight - 2 * T)
       + drawers.reduce((a, d) => a + (d.door ? d.door.leaves.reduce((x, l) => x + 2 * l.width + 2 * d.front.height, 0) : 0)
         + (d.open ? (d.shelfY !== null ? columns[d.column].width : 0) : 2 * d.front.width + 2 * d.front.height), 0)) * unitCount
       // The desk top's front and ends (each layer's edge shows).
-      + (desk ? (desk.width + 2 * desk.depth) * (config.desk?.topLayers ?? 1) : 0)
+      + (desk && config.desk?.topMaterial !== 'butcher' ? (desk.width + 2 * desk.depth) * (config.desk?.topLayers ?? 1) : 0)
       + (bookcase?.shelfPlan.banding?.totalLength ?? 0)
       // A plywood countertop's front and the ends that overhang (each layer's edge shows).
       + (countertop?.material === 'plywood' ? (countertop.x1 - countertop.x0 + (countertop.x0 < 0 ? 1 : 0) * (countertop.z1 - countertop.z0) + (countertop.x1 > W ? 1 : 0) * (countertop.z1 - countertop.z0)) * countertop.layers : 0)
@@ -2948,7 +2986,7 @@ export function readSavedDrawerDesign(raw: unknown): SavedDrawerDesign | null {
     kind: 'drawer-unit',
     units,
     heightMode,
-    config: {
+    config: withWoodTop({
       thickness, width, height, depth, drawers,
       ...(num(c.lockedHeight, 6, 120) !== null ? { lockedHeight: num(c.lockedHeight, 6, 120)! } : {}),
       frontHeights,
@@ -3014,7 +3052,7 @@ export function readSavedDrawerDesign(raw: unknown): SavedDrawerDesign | null {
       finish: readFinish(c.finish),
       bookcase: readBookcase(c.bookcase),
       run: readRun(c.run),
-    },
+    }),
   };
 }
 
@@ -3161,6 +3199,7 @@ function readDesk(raw: unknown): DeskConfig | undefined {
     topLayers: v.topLayers === 1 ? 1 : 2,
     openEnd: v.openEnd === 'panel' || v.openEnd === 'ledger' ? v.openEnd : 'legs',
     ...(typeof v.grommets === 'number' && v.grommets >= 1 && v.grommets <= 4 ? { grommets: Math.floor(v.grommets) } : {}),
+    ...(v.topMaterial === 'butcher' ? { topMaterial: 'butcher' as const, topThickness: n(v.topThickness, 0.25, 4) ?? DEFAULT_BUTCHER_THICKNESS } : {}),
     ...(v.layout === 'none' ? readTableExtras(v, n) : {}),
   };
 }
@@ -3170,11 +3209,6 @@ function readTableExtras(v: Record<string, unknown>, n: (x: unknown, min: number
   const out: Partial<DeskConfig> = {
     support: v.support === 'panels' || v.support === 't-frame' ? v.support : 'c-frame',
   };
-  if (v.topMaterial === 'butcher') {
-    out.topMaterial = 'butcher';
-    const th = n(v.topThickness, 0.25, 4);
-    if (th !== null) out.topThickness = th;
-  }
   const ie = n(v.insetEnds, 0, 48);
   const iF = n(v.insetFront, 0, 24);
   if (ie !== null) out.insetEnds = ie;

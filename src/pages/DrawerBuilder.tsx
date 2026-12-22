@@ -74,6 +74,8 @@ import {
   shakerRail,
   isKickBase,
   sheetParts,
+  slabThickness,
+  type TopWood,
   type DrawerBase,
   type DrawerConfig,
   type DrawerDesignFields,
@@ -432,6 +434,29 @@ const BANDING_PRESETS = [
   { value: '2 mm', label: '2 mm PVC' },
 ];
 
+/** A top in a wood species is a solid slab, as thick as the plywood it replaces so nothing else moves. */
+function woodTopFields(form: FormState): FormState {
+  if (!form.finishTop) return form;
+  const ply = parseLength(form.thickness, form.units) ?? 0.75;
+  const slab = (layers: 1 | 2) => lengthToField(slabThickness(layers, ply), form.units);
+  return {
+    ...form,
+    ...(form.counterMaterial !== 'butcher' ? { counterMaterial: 'butcher' as const, counterThickness: slab(form.counterLayers) } : {}),
+    ...(form.deskTopMaterial !== 'butcher' ? { deskTopMaterial: 'butcher' as const, deskTopThickness: slab(form.deskTopLayers) } : {}),
+    ...(form.bookcase && form.bookcase.counterMaterial !== 'butcher'
+      ? { bookcase: { ...form.bookcase, counterMaterial: 'butcher' as const, counterThickness: slab(form.bookcase.counterLayers) } } : {}),
+  };
+}
+
+/** Pick the top's wood, or '' for a painted plywood top: its look and what it's made of go together. */
+function pickTop(form: FormState, wood: TopWood | ''): FormState {
+  if (wood) return woodTopFields({ ...form, finishTop: wood });
+  return {
+    ...form, finishTop: '', counterMaterial: 'plywood', deskTopMaterial: 'plywood',
+    ...(form.bookcase ? { bookcase: { ...form.bookcase, counterMaterial: 'plywood' as const } } : {}),
+  };
+}
+
 /** Keep every per-drawer list the same length as the drawer count (with columns, their total). */
 function normalizeDrawers(input: FormState): FormState {
   let form = input;
@@ -448,6 +473,7 @@ function normalizeDrawers(input: FormState): FormState {
       drawers: counts.reduce((a, b) => a + b, 0),
     };
   }
+  form = woodTopFields(form);
   const n = form.drawers;
   const list = Array.isArray(form.frontHeights) ? form.frontHeights : [];
   const last = list[list.length - 1] ?? DEFAULT_FORM.frontHeights[0];
@@ -571,10 +597,10 @@ function toConfig(form: FormState): { config: DrawerConfig | null; fieldErrors: 
   const desk = form.desk
     ? {
       enabled: true, layout: form.deskLayout, width: num('deskWidth'), height: lockedHeight ?? num('deskHeight'), depth: num('deskDepth'), topLayers: form.deskTopLayers, openEnd: form.deskOpenEnd ?? 'legs', ...(form.deskGrommets ? { grommets: form.deskGrommets } : {}),
+      ...(form.deskTopMaterial === 'butcher' ? { topMaterial: 'butcher' as const, topThickness: num('deskTopThickness') } : {}),
       // Just the top: its supports, how far they're set in, and an L round a corner.
       ...(form.deskLayout === 'none' ? {
         support: form.deskSupport ?? 'c-frame',
-        ...(form.deskTopMaterial === 'butcher' ? { topMaterial: 'butcher' as const, topThickness: num('deskTopThickness') } : {}),
         insetEnds: num('deskInsetEnds', { allowZero: true }),
         insetFront: num('deskInsetFront', { allowZero: true }),
         ...(form.deskCorner ? { corner: { side: form.deskCornerSide ?? 'right', length: num('deskReturnLength'), depth: num('deskReturnDepth') } } : {}),
@@ -606,7 +632,7 @@ function toConfig(form: FormState): { config: DrawerConfig | null; fieldErrors: 
     width: num('width'),
     // Under a desk the units are as tall as the space beneath the top.
     // Under a desk top, or an existing desk, the unit is as tall as the space beneath it.
-    height: fronts ? 0 : desk ? desk.height - desk.topLayers * thickness
+    height: fronts ? 0 : desk ? desk.height - (desk.topThickness ?? desk.topLayers * thickness)
       : form.mount === 'under-desk' ? num('mountHeight') - UNDER_DESK_CLEARANCE : num('height'),
     depth: num('depth'),
     drawers: form.drawers,
@@ -1540,13 +1566,16 @@ export default function DrawerBuilder() {
   const counterErrors = counterOnBookcase
     ? { thickness: fieldErrors['bookcase.counterThickness' as FieldKey], overhangFront: fieldErrors['bookcase.overhangFront' as FieldKey], overhangSides: fieldErrors['bookcase.overhangSides' as FieldKey] }
     : { thickness: fieldErrors.counterThickness, overhangFront: fieldErrors.counterOverhangFront, overhangSides: fieldErrors.counterOverhangSides };
+  const setTop = (wood: TopWood | '') => { setCopyStatus(''); setForm(prev => pickTop(prev, wood)); };
+  const setTopMaterial = (material: 'plywood' | 'butcher') => setTop(material === 'plywood' ? '' : form.finishTop || TOP_WOODS[0].id);
   const setCounter = (c: Partial<CountertopValue>) => {
+    if (c.material) { setTopMaterial(c.material); return; }
     if (counterOnBookcase) {
-      update({ bookcase: { ...bk, ...(c.material ? { counterMaterial: c.material } : {}), ...(c.layers ? { counterLayers: c.layers } : {}),
+      update({ bookcase: { ...bk, ...(c.layers ? { counterLayers: c.layers } : {}),
         ...(c.thickness !== undefined ? { counterThickness: c.thickness } : {}), ...(c.overhangFront !== undefined ? { overhangFront: c.overhangFront } : {}),
         ...(c.overhangSides !== undefined ? { overhangSides: c.overhangSides } : {}) } });
     } else {
-      update({ ...(c.material ? { counterMaterial: c.material } : {}), ...(c.layers ? { counterLayers: c.layers } : {}),
+      update({ ...(c.layers ? { counterLayers: c.layers } : {}),
         ...(c.thickness !== undefined ? { counterThickness: c.thickness } : {}), ...(c.overhangFront !== undefined ? { counterOverhangFront: c.overhangFront } : {}),
         ...(c.overhangSides !== undefined ? { counterOverhangSides: c.overhangSides } : {}) });
     }
@@ -1573,24 +1602,23 @@ export default function DrawerBuilder() {
   };
   // The top's finish: painted, or a clear-finished wood. Under Fronts & finish, or for a
   // top with no units, under Top & supports.
-  const tableButcher = tableOnly && form.deskTopMaterial === 'butcher';
   const topFinish = hasWorktop && (
     <div className="shelf-height-mode">
       <span className="form-field-label" id="top-finish-label">{tableOnly ? 'Top' : plan?.desk ? 'Desk top' : 'Countertop'}</span>
       <div className="shelf-chips" role="group" aria-labelledby="top-finish-label">
-        <button type="button" className="shelf-chip wood-chip" aria-pressed={!form.finishTop} onClick={() => update({ finishTop: '' })}>
+        <button type="button" className="shelf-chip wood-chip" aria-pressed={!form.finishTop} onClick={() => setTop('')}>
           <span className="wood-chip-swatch" style={{ background: form.finishCase }} aria-hidden="true" /> Painted
         </button>
         {TOP_WOODS.map(w => (
-          <button key={w.id} type="button" className="shelf-chip wood-chip" aria-pressed={form.finishTop === w.id} onClick={() => update({ finishTop: w.id })}>
+          <button key={w.id} type="button" className="shelf-chip wood-chip" aria-pressed={form.finishTop === w.id} onClick={() => setTop(w.id)}>
             <span className="wood-chip-swatch is-wood" style={{ backgroundColor: w.hex }} aria-hidden="true" /> {w.label}
           </button>
         ))}
       </div>
       <small>
         {topWood
-          ? (tableButcher ? `Clear-finished ${topWood.noun} butcher block.` : `Clear-finished ${topWood.noun}: butcher block, or ${topWood.noun}-veneer plywood with solid edging.`)
-          : tableOnly ? 'Painted.' : 'Painted to match the case.'}
+          ? `A solid ${topWood.noun} butcher-block slab, clear-finished. It’s bought, so it’s on the hardware list and not on the plywood sheets.`
+          : tableOnly ? 'Painted plywood.' : 'Plywood, painted to match the case.'}
       </small>
     </div>
   );
@@ -1675,15 +1703,12 @@ export default function DrawerBuilder() {
               </Button>
             </p>
           )}
-          {tableOnly && (
-            <SegmentedControl label="Top" value={form.deskTopMaterial ?? 'plywood'} options={COUNTER_MATERIAL_OPTIONS}
-              onChange={deskTopMaterial => update({ deskTopMaterial, ...(deskTopMaterial === 'butcher' && !form.finishTop ? { finishTop: TOP_WOODS[0].id } : {}) })} />
-          )}
-          {tableOnly && form.deskTopMaterial === 'butcher' ? (
+          <SegmentedControl label="Top" value={form.deskTopMaterial ?? 'plywood'} options={COUNTER_MATERIAL_OPTIONS} onChange={setTopMaterial} />
+          {form.deskTopMaterial === 'butcher' ? (
             <LengthField unit={units} label="Top thickness" value={form.deskTopThickness ?? '1 1/2'} error={fieldErrors.deskTopThickness}
               hint="1 1/2″ is common. Pick its wood under Materials." onChange={deskTopThickness => update({ deskTopThickness })} />
           ) : (
-            <SegmentedControl label={tableOnly ? 'Thickness' : 'Top'} value={String(form.deskTopLayers) as '1' | '2'} options={TOP_LAYER_OPTIONS} onChange={v => update({ deskTopLayers: v === '1' ? 1 : 2 })} />
+            <SegmentedControl label="Thickness" value={String(form.deskTopLayers) as '1' | '2'} options={TOP_LAYER_OPTIONS} onChange={v => update({ deskTopLayers: v === '1' ? 1 : 2 })} />
           )}
           <div className="form-field">
             <span className="form-field-label" id="desk-grommets">Cord grommets</span>

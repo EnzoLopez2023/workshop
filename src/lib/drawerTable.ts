@@ -72,6 +72,8 @@ export interface TablePlan {
 
 export type TableTopMaterial = 'plywood' | 'butcher';
 export const DEFAULT_BUTCHER_THICKNESS = 1.5;
+/** The thinnest slab allowed: a nominal 3/4″, which metric stock runs a little under. */
+export const MIN_SLAB = 0.7;
 
 export interface TableInput {
   width: number;
@@ -102,7 +104,7 @@ export function buildTable(t: TableInput, T: number, f: (inches: number) => stri
   const s = support === 'panels' ? T : FRAME_TUBE;
   const corner = t.corner ?? null;
 
-  if (material === 'butcher' && (topThickness < 0.75 || topThickness > 2)) errors.push(`A ${f(topThickness)} butcher-block top is outside ${f(3 / 4)}–${f(2)}; ${f(1.5)} is common.`);
+  if (material === 'butcher' && (topThickness < MIN_SLAB || topThickness > 2)) errors.push(`A ${f(topThickness)} butcher-block top is outside ${f(3 / 4)}–${f(2)}; ${f(1.5)} is common.`);
   if (ie < 0) errors.push('The supports can’t be set in less than nothing from the ends — use 0 for flush.');
   if (ie > 16) errors.push(`Supports set ${f(ie)} in from the ends leave too long an overhang to lean on — keep it to ${f(16)} or less.`);
   else if (ie > 10) warnings.push(`A ${f(ie)} overhang past the supports can tip if leaned on hard at the end; ${f(2)}–${f(6)} is typical.`);
