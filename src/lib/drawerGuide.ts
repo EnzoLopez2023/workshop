@@ -36,6 +36,7 @@ import type { InsertLayout } from './drawerInserts.ts';
 import { panelTop, TNUT_HOLE } from './drawerExport.ts';
 import { HINGE_CUP_INSET } from './shelfExport.ts';
 import { boxDetail, boxJointDetail, bottomGrooveWidth } from './drawerBoxDetail.ts';
+import { backCut, caseDetail, caseJointDetail, sideLayoutDetail } from './drawerCaseDetail.ts';
 import { bookcaseName, withValance } from './drawerBookcase.ts';
 import { buildGuideSteps, guideWithMetric } from './buildGuide.ts';
 import type { Solid } from './shelving.ts';
@@ -49,6 +50,9 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
   const desk = plan.desk ? deskSolids(plan, config, true) : [];
   // One box up close, with its rabbets and grooves, for the joinery and glue-up steps.
   const detail = boxDetail(plan, config);
+  // The case with its rabbets really cut, for its own joinery and assembly steps.
+  const caseUp = caseDetail(plan, config);
+  const rabbet = backCut(plan, config);
   // The bookcase is built on the bench first (its own Shelf Builder steps, drawn on their own), then set on the cabinet.
   const bk = plan.bookcase;
   const benchName = (name: string) => `On the bench · ${bookcaseName(name)}`;
@@ -58,7 +62,7 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
     : [];
   const run = plan.run;
   const runAll = run ? runSolids(plan, config) : [];
-  const solids = [...unitSolids, ...desk, ...(detail?.solids ?? []), ...benchSolids, ...runAll];
+  const solids = [...unitSolids, ...desk, ...(detail?.solids ?? []), ...(caseUp?.solids ?? []), ...benchSolids, ...runAll];
   const names = (match: (name: string) => boolean) => unitSolids.filter(s => match(s.name)).map(s => s.name);
   const T = config.thickness;
   const b = config.boxThickness;
@@ -163,15 +167,70 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
     scene: { view: 'exploded', visible: everything, highlight: [] },
   });
 
-  // 4 ── Rabbets and grooves
+  // 4 ── The case's own cuts: the rabbet (or groove) for the back in each side
+  if (rabbet && caseUp?.scenes.cut) {
+    const { kind, width, depth, behind } = rabbet;
+    steps.push({
+      id: 'case-joinery',
+      title: `Cut the case ${kind}s`,
+      summary: `One ${kind} in each case side, for the ${f(width)} back: ${f(width)} wide and ${f(depth)} deep, the full height of the side.`,
+      instructions: [
+        `Stand the two sides together as they’ll go in the case and mark each one: left or right, inside face, front edge and top. They’re a mirror-image pair, not two the same.`,
+        kind === 'rabbet'
+          ? `On each inside face, mark a line ${f(width)} in from the back edge, end to end. The rabbet takes away everything between the line and the edge, ${f(depth)} deep — half the thickness of the side.`
+          : `On each inside face, mark two lines, ${f(behind)} and ${f(behind + width)} in from the back edge, end to end. The groove goes between them, ${f(depth)} deep — half the thickness of the side.`,
+        kind === 'rabbet'
+          ? `Table saw: fit a dado stack a little wider than ${f(width)}, bury it in a sacrificial fence so ${f(width)} shows, and raise it ${f(depth)}. Run each side inside face down with its back edge against the fence.`
+          : `Table saw: set a dado stack ${f(width)} wide and ${f(depth)} high, with the fence ${f(behind)} from it. Run each side inside face down with its back edge against the fence.`,
+        kind === 'rabbet'
+          ? `Or with a router: a rabbeting bit with the bearing for ${f(width)}, in two or three passes down to ${f(depth)}.`
+          : `Or with a router: a ${f(width)} straight bit against a clamped straightedge, in two or three passes down to ${f(depth)}.`,
+        'Test on scrap first: an offcut of the back should drop in and sit flush, with no gap at the shoulder.',
+        `The top, bottom${plan.partitionXs.length ? ' and partitions' : ''} get no ${kind}: they’re cut narrower, so the back passes behind them.`,
+      ],
+      parts: sized(partsWhere(['Side', 'End side'])),
+      tips: [`Lay the sides back edge to back edge before you cut: the two ${kind}s should face each other.`],
+      cautions: ['Plywood backs run thin. Set the width from the real sheet, not its nominal size.'],
+      scene: caseUp.scenes.cut,
+      highlightCaption: `Back ${kind}s: a short length of each side, inside face up, back edge toward you`,
+      highlightSwatch: 'groove',
+      details: [sideLayoutDetail(plan, config, f)],
+    });
+  }
+  if (caseUp) {
+    steps.push({
+      id: 'case-joints',
+      title: 'Case joints up close',
+      summary: rabbet
+        ? `The top and bottom butt against the sides; the back sits in the ${rabbet.kind}s and covers their back edges.`
+        : 'Every case joint is a glued and screwed butt joint; the back fits between the sides.',
+      instructions: [
+        rabbet
+          ? `At the back, the ends of the ${topWord} and bottom stop level with the front of the ${rabbet.kind}, so the back lies flat against them and reaches ${f(rabbet.depth)} into each side.`
+          : `At the back, the ${topWord} and bottom stop ${f(config.backThickness)} short, so the back fits behind them, between the sides.`,
+        plan.baseHeight - plan.sideBottom > 0.01
+          ? `At the bottom, the bottom panel’s lower face is ${f(plan.baseHeight - plan.sideBottom)} up from the end of the side.`
+          : 'At the bottom, the bottom panel is flush with the ends of the sides.',
+        plan.pocket ? 'Pocket screws only pull the joint together: glue the end grain too.' : `Drive the screws in the middle of the panel’s edge, ${f(T / 2)} from its face, or they’ll split the plies.`,
+      ],
+      parts: [],
+      tips: ['Make this corner in scrap first, and keep it to check the real parts against.'],
+      cautions: [],
+      scene: caseUp.scenes.corner,
+      highlightCaption: rabbet ? `The ${rabbet.kind}, with the back pulled out of it` : undefined,
+      ...(rabbet ? { highlightSwatch: 'groove' as const } : {}),
+      details: [caseJointDetail(plan, config, f)],
+    });
+  }
+
+  // 4a ── The drawer boxes' rabbets and grooves
   steps.push({
     id: 'joinery',
-    title: pocketBox ? (plan.backJoint === 'rabbet' ? 'Cut the back rabbet and the bottom grooves' : 'Cut the bottom grooves') : 'Cut the rabbets and grooves',
+    title: pocketBox ? 'Cut the drawer bottom grooves' : 'Cut the drawer rabbets and grooves',
     summary: pocketBox
-      ? `${plan.backJoint === 'rabbet' ? 'A rabbet for the case back and a' : 'A'} groove for every drawer bottom. The box corners are butt joints — nothing to cut there.`
-      : `${plan.backJoint === 'rabbet' ? 'A rabbet for the case back, rabbets' : 'Rabbets'} for each drawer’s front and back, and a groove for every drawer bottom.`,
+      ? 'A groove for every drawer bottom. The box corners are butt joints — nothing to cut there.'
+      : 'Rabbets for each drawer’s front and back, and a groove for every drawer bottom.',
     instructions: [
-      ...(plan.backJoint === 'rabbet' ? [`Case sides: a ${f(config.backThickness)} wide, ${f(T / 2)} deep ${plan.cleatGap > 0 ? `groove, ${f(plan.cleatGap)} in from the back edge,` : 'rabbet'} along the back inside edge of each side. Make a left and a right.`] : []),
       ...(pocketBox ? [] : [`Box sides: a ${f(b)} wide, ${f(b / 2)} deep rabbet across the inside face at each end, for the box front and back.`]),
       `All four box parts: a ${f(bottomGrooveWidth(config.bottomThickness))} groove (just wider than the ${f(config.bottomThickness)} bottom — test with an offcut), ${f(BOTTOM_GROOVE_DEPTH)} deep, ${f(BOTTOM_GROOVE_OFFSET)} up from the bottom edge, on the inside face. It runs the full length${pocketBox ? '; on the sides it shows at each end, where the drawer front and the case hide it' : ', through the rabbets on the sides'}.`,
       pocketBox
@@ -179,10 +238,10 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
         : 'Mark the inside face of every box part before you cut: the rabbets and the groove all go on that face, and the sides come out as mirror-image pairs.',
       'Dry-fit one box before cutting the rest.',
     ],
-    parts: sized(partsWhere(['Side', 'Box side', 'Box front', 'Box back'])),
+    parts: sized(partsWhere(['Box side', 'Box front', 'Box back'])),
     tips: [
       'Cut the grooves on the table saw with the fence set once for every box part, so the bottoms all line up.',
-      `Set the fence and blade height from the setup gauge (shop jigs): one step for each groove${pocketBox && plan.backJoint !== 'rabbet' ? '' : ' and rabbet'} size.`,
+      `Set the fence and blade height from the setup gauge (shop jigs): one step for each groove${pocketBox ? '' : ' and rabbet'} size.`,
     ],
     cautions: [],
     ...(detail
@@ -335,26 +394,51 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
     });
   }
 
-  // 7 ── Case
+  // 7 ── Case, standing on its front edges and built from one side to the other
+  const firstSide = caseUp?.first ?? 'left side';
+  const secondSide = caseUp?.second ?? 'right side';
+  const atBack = rabbet ? `level with the front of the ${rabbet.kind}` : `${f(config.backThickness + plan.cleatGap + plan.scribe)} short of the back edge, to leave room for the back`;
+  const endFixing = plan.pocket
+    ? `glue, clamp it flush and drive ${f(plan.pocket.screw)} pocket screws`
+    : `glue, clamp it flush, then drive ${stretchers ? 'four screws through the side into the bottom and two into each stretcher' : 'four screws through the side into each panel'}`;
+  const upBy = plan.baseHeight - plan.sideBottom;
   steps.push({
-    id: 'case',
-    title: 'Assemble the case',
-    summary: `Glue and ${plan.pocket ? 'pocket-screw' : 'screw'} the ${topWord} and bottom between the sides, front edges flush.`,
+    id: 'case-side',
+    title: `Case: ${topWord} and bottom onto the ${firstSide}`,
+    summary: `Fix the ${topWord} and bottom to the ${firstSide}. Build the case front edges down on a flat floor: the fronts come out flush by themselves, and the ${rabbet ? `${rabbet.kind}s face` : 'back faces'} up where you can see ${rabbet ? 'them' : 'it'}.`,
     instructions: [
       ...(stretchers ? [`There’s no full top under the countertop: two ${f(stretchers.width)} stretchers lie flat at the top end, their top faces flush with the top ends of the sides — one flush with the front edges, the other tight against ${plan.backJoint === 'rabbet' ? 'the rabbet' : 'where the back goes'}.`] : []),
-      plan.base?.kind === 'kick'
-        ? `Lay a side inside face up; stand the ${topWord} on it at the top end and the bottom ${f(plan.baseHeight)} up from the bottom end (just above the notch), both flush at the front and set back ${plan.backJoint === 'rabbet' ? 'from the rabbet' : `${f(config.backThickness)} from the back edge for the back`}.`
-        : `Lay a side inside face up; stand the ${topWord} and bottom on it, flush at the front and set back ${plan.backJoint === 'rabbet' ? 'from the rabbet' : `${f(config.backThickness)} from the back edge for the back`}.`,
-      plan.pocket
-        ? (stretchers
-          ? `Drill the pocket holes first: ${plan.pocket.perEnd} in each end of the bottom (on its bottom face) and ${plan.pocket.stretcherPerEnd ?? 2} in each end of each stretcher (on its top face, under the countertop). Glue, clamp each part flush to the side, and drive ${f(plan.pocket.screw)} pocket screws. Repeat with the other side.`
-          : `Drill the pocket holes in the ends of the top and bottom first (${plan.pocket.perEnd} per end, on the underside of the top and the bottom face of the bottom). Glue, clamp the panel flush to the side, and drive ${f(plan.pocket.screw)} pocket screws. Repeat with the other side.`)
-        : stretchers ? 'Glue, then drive four screws through the side into the bottom and two into each stretcher. Repeat with the other side.'
-          : 'Glue, then drive four screws through the side into each panel. Repeat with the other side.',
+      `Mark both sides together, inside faces up: the ${topWord} flush with the top end; the bottom’s lower face ${upBy > 0.01 ? `${f(upBy)} up from the bottom end${plan.base?.kind === 'kick' ? ' (just above the toe-kick notch)' : ''}` : 'flush with the bottom end'}. Square the lines across.`,
+      ...(plan.pocket ? [stretchers
+        ? `Drill the pocket holes: ${plan.pocket.perEnd} in each end of the bottom (on its bottom face) and ${plan.pocket.stretcherPerEnd ?? 2} in each end of each stretcher (on its top face, under the countertop).`
+        : `Drill the pocket holes in the ends of the top and bottom: ${plan.pocket.perEnd} per end, on the underside of the top and the bottom face of the bottom.`]
+        : [`Drill clearance holes through the sides along the middle of each marked band (${f(T / 2)} from the line) and countersink them from outside.`]),
+      'Dry-fit the whole case with clamps before any glue. Fix whatever doesn’t close now.',
+      `Cover the floor with cardboard, then stand the ${firstSide} and the bottom on their front edges, the bottom’s end on its line. Its back edge should come ${atBack}.`,
+      ...(stretchers ? [`The front stretcher lies on the floor; hold the back one up, ${atBack}, on two scrap blocks ${f(plan.interiorDepth - stretchers.width)} long.`] : []),
+      `One panel at a time: ${endFixing}. Do the same with the ${topWord}, checking each with a square.`,
       ...(plan.blind ? [
         `This is a blind corner cabinet: the top, bottom and toe kick run ${f(plan.blind.width)} past the opening on the ${plan.blind.side}, and the end side closes that end — there’s no side between the opening and the blind space.`,
         ...(plan.blind.slideBottom !== null ? [`Hang the slide panel where the ${plan.blind.side} side of the opening would be: screw down through the top into its top edge, square to the front, and fix its back edge to a cleat on the back once the back is on. It stops ${f(plan.blind.slideBottom - plan.sideBottom)} above the side’s bottom edge, so the door opening below runs straight into the corner.`] : []),
       ] : []),
+    ],
+    parts: sized(partsWhere([...(plan.blind ? ['Side', 'End side'] : ['Side']), 'Top', 'Bottom'])),
+    tips: ['Clamp a clamping square (shop jigs) inside each corner to hold it at 90° while you screw.'],
+    cautions: rabbet ? [`Keep glue out of the ${rabbet.kind}: a dried bead there stops the back seating.`] : [],
+    scene: caseUp?.scenes.side ?? { view: 'front', visible: [], highlight: caseNames },
+    ...(rabbet ? {} : { details: [sideLayoutDetail(plan, config, f)] }),
+    minutes: 40 * Math.max(1, plan.unitCount),
+  });
+
+  if (caseUp?.scenes.inside) {
+    const inner = [plan.partitionXs.length ? `partition${plan.partitionXs.length > 1 ? 's' : ''}` : '',
+      cubbies.some(d => d.shelfY !== null) || fixedDoors.length ? 'fixed shelves' : '',
+      plan.base?.kind === 'kick' ? 'toe kick' : ''].filter(Boolean);
+    steps.push({
+      id: 'case-inside',
+      title: `Case: fit the ${inner.length > 1 ? `${inner.slice(0, -1).join(', ')} and ${inner[inner.length - 1]}` : inner[0] ?? 'inside parts'}`,
+      summary: `Everything between the sides goes in now, while the ${secondSide} is off and you can reach.`,
+      instructions: [
       ...(cubbies.some(d => d.shelfY !== null && d.shelfJoint === 'butt') ? [
         `Fix the cubby shelves: ${cubbies.filter(d => d.shelfY !== null && d.shelfJoint === 'butt').map(d => `${d.label.toLowerCase()}’s, its top ${f(d.shelfY! + d.shelfThickness - plan.sideBottom)} up from the bottom edge of the side`).join('; ')}. Glue and screw through the sides into their ends.`,
       ] : []),
@@ -362,7 +446,7 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
         `Glue the ${dadoCubbies.every(d => d.door) ? 'fixed shel' : dadoCubbies.every(d => !d.door) ? 'cubby shel' : 'floor shel'}${dadoCubbies.length === 1 ? 'f' : 'ves'} into ${dadoCubbies.length === 1 ? 'its' : 'their'} dados as the sides go on, front edges flush.`,
       ] : []),
       ...(plan.partitionXs.length ? [
-        `Stand the partition${plan.partitionXs.length > 1 ? 's' : ''} between the ${topWord} and bottom at ${plan.partitionXs.map(x => f(x - T)).join(' and ')} from the inside of the left side, front edges flush; ${plan.pocket ? `glue, clamp and drive pocket screws from the partition’s ends into the ${topWord} and bottom.` : `glue and screw through the ${topWord} and bottom into each.`}`,
+        `Stand the partition${plan.partitionXs.length > 1 ? 's' : ''} between the ${topWord} and bottom at ${plan.partitionXs.map(x => f(x - T)).join(' and ')} from the inside of the ${firstSide}, front edges flush; ${plan.pocket ? `glue, clamp and drive pocket screws from the partition’s ends into the ${topWord} and bottom.` : `glue, then drive ${stretchers ? 'four screws through the bottom and two through each stretcher' : 'four screws through the top and four through the bottom'} into each.`}`,
       ] : []),
       ...(plan.base?.kind === 'kick' ? [
         `Under the bottom, glue and screw the toe kick between the sides ${f(plan.base.setback)} back from the front edge (its face lines up with the back of the notches), and the kick nailer at the back.`,
@@ -370,15 +454,50 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
       ...fixedDoors.map(d => (d.door!.shelfJoint === 'dado'
         ? `${d.label}: glue the shelf${d.door!.shelfYs.length === 1 ? '' : 'ves'} into the dados as the sides go on, front edges flush with the opening.`
         : `${d.label}: mark the shelf line${d.door!.shelfYs.length === 1 ? '' : 's'} ${shelfMarks(d)} up from the side’s bottom edge on both sides of the opening, then glue and drive three screws through the side${plan.partitionXs.length ? ' or partition' : ''} into each shelf end (pre-drill and countersink).`)),
-      'Measure both diagonals across the front; they must match before the glue sets.',
+        `Everything that meets the ${secondSide} must end level with the ends of the ${topWord} and bottom: hold a straightedge across them to check.`,
+      ],
+      parts: sized(partsWhere(['Partition', 'Slide panel', 'Toe kick', 'Kick nailer', 'Cubby shelf', 'Fixed shelf under door', ...(fixedDoors.length ? ['Door shelf'] : [])])),
+      tips: plan.partitionXs.length ? ['Set the partition spacers between the side and each partition (or the partition before it), so every opening is its exact width.'] : [],
+      cautions: [],
+      scene: caseUp.scenes.inside,
+      minutes: (15 * plan.partitionXs.length + 10 * cubbies.length + (plan.base?.kind === 'kick' ? 15 : 0) + 10) * Math.max(1, plan.unitCount),
+    });
+  }
+
+  if (caseUp) {
+    steps.push({
+      id: 'case-close',
+      title: `Case: close it with the ${secondSide}`,
+      summary: `The ${secondSide} goes on last, inside face in${rabbet ? `, its ${rabbet.kind} at the same edge as the other one` : ''}.`,
+      instructions: [
+        `Glue the ends of the ${topWord} and bottom${caseUp.scenes.inside ? ', and any other end that meets this side' : ''}.`,
+        `Stand the ${secondSide} on its front edge and bring it up against the ends, marked inside face in. ${rabbet ? `Check the two ${rabbet.kind}s face each other across the back.` : 'Check the back edges line up.'}`,
+        `Line each part up with its mark and flush at the front, clamp, then ${plan.pocket ? `drive the ${f(plan.pocket.screw)} pocket screws` : `drive ${stretchers ? 'four screws into the bottom and two into each stretcher' : 'four screws into each panel'}`}, working from the front edge to the back.`,
+      ],
+      parts: sized(partsWhere([plan.blind && secondSide === 'end side' ? 'End side' : 'Side'])).map(p => ({ ...p, qty: 1 })),
+      tips: ['A helper makes this much easier on a wide case: one holds the side upright, the other lines up the panels.'],
+      cautions: [],
+      scene: caseUp.scenes.close,
+      minutes: 20 * Math.max(1, plan.unitCount),
+    });
+  }
+
+  const diagonal = Math.hypot(plan.blind ? plan.blind.totalWidth : plan.overallWidth, plan.overallHeight - plan.baseHeight);
+  steps.push({
+    id: 'case',
+    title: 'Case: stand it up and square it',
+    summary: 'Do this before the glue sets: an out-of-square case means drawers that never line up.',
+    instructions: [
+      'Stand the case up on a flat surface.',
+      `Measure both diagonals across the front, from the outside top corners to the outside corners at the bottom panel. They must match: ${f(diagonal)} each.`,
+      'If one is longer, squeeze the case across that diagonal with a clamp until they agree.',
+      'Wipe off the squeeze-out inside the case, where the slides and the back go, and leave the clamps on until the glue sets.',
     ],
-    parts: sized(partsWhere(['Side', 'End side', 'Slide panel', 'Top', 'Bottom', 'Partition', 'Toe kick', 'Kick nailer', ...(fixedDoors.length ? ['Door shelf'] : [])])),
-    tips: [
-      'Clamp a clamping square (shop jigs) inside each corner to hold it at 90° while you screw.',
-      ...(plan.partitionXs.length ? ['Stand the partition spacers between the side and each partition so every opening is its exact width.'] : []),
-    ],
+    parts: [],
+    tips: ['Set the back in place dry while the glue sets: it holds the case square for you.'],
     cautions: [],
-    scene: { view: 'front', visible: [], highlight: caseNames },
+    scene: caseUp?.scenes.square ?? { view: 'front', visible: caseNames, highlight: [] },
+    ...(rabbet ? { highlightCaption: `Back ${rabbet.kind}s` } : {}),
   });
 
   // 8 ── Back
@@ -387,9 +506,15 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
     title: 'Fit the back',
     summary: 'The back squares the case, so it goes on before the slides.',
     instructions: [
-      'Lay the case face down. Check the diagonals once more.',
+      'Lay the case face down on the cardboard again. Check the diagonals once more.',
       ...(plan.backJoint === 'rabbet'
-        ? [`Glue the rabbets and the back edges of the ${stretchers ? 'back stretcher' : 'top'} and bottom, drop the back in, and brad it every 6″.`]
+        ? [
+          `Clean any dried glue out of the ${rabbet!.kind}s and try the back dry: it should sit tight against the ${stretchers ? 'back stretcher' : 'top'} and bottom.`,
+          rabbet!.kind === 'rabbet'
+            ? `Glue the rabbets and the back edges of the ${stretchers ? 'back stretcher' : 'top'}, bottom${plan.partitionXs.length ? ' and partitions' : ''}, and lay the back in, flush with the back edges of the sides.`
+            : `Glue the grooves and the back edges of the ${stretchers ? 'back stretcher' : 'top'}, bottom${plan.partitionXs.length ? ' and partitions' : ''}, and slide the back down the grooves from the top end.`,
+          `Push the case square to the back’s corners, then brad it every 6″ into the ${stretchers ? 'back stretcher' : 'top'}, bottom${plan.partitionXs.length ? ', partitions' : ''}${rabbet!.kind === 'rabbet' ? ' and the sides — angle those slightly outward so they don’t break through inside the case' : ''}.`,
+        ]
         : [
           `Glue the back edges of the ${stretchers ? 'back stretcher' : 'top'}, bottom${plan.partitionXs.length ? ' and partitions' : ''}, and drop the back in between the sides${plan.cleatGap > 0 ? `, ${f(plan.cleatGap)} in from their back edges` : ', flush with their back edges'}.`,
           `Screw through the back into the ${stretchers ? 'back stretcher' : 'top'}, bottom${plan.partitionXs.length ? ' and partitions' : ''} every 8″, and through each side into the back’s edges every 8″ — pre-drill and countersink, ${f(T / 2)} from the edge.`,
@@ -398,7 +523,8 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
     parts: sized(partsWhere(['Back'])),
     tips: [],
     cautions: [],
-    scene: { view: 'back', visible: caseNames, highlight: back },
+    scene: caseUp?.scenes.back ?? { view: 'back', visible: caseNames, highlight: back },
+    ...(rabbet ? { highlightCaption: `The back, going into its ${rabbet.kind}s` } : {}),
   });
 
   // 8a ── Blind panel, once the back has squared the case
@@ -1170,7 +1296,9 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
     'bookcase-back': 20,
     pulls: 15 * n * u,
     tnuts: 20 * u,
-    case: (45 + 15 * plan.partitionXs.length + 10 * cubbies.length) * u,
+    'case-joinery': 25 * u,
+    'case-joints': 15,
+    case: 10 * u,
     back: 20 * u,
     casters: 20 * u,
     plinth: 40 * u,

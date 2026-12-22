@@ -73,7 +73,7 @@ test('slides, CNC lines and jigs follow each column', () => {
   assert.equal(sticks.length, 2, 'different slide heights, a stick per column');
   assert.equal(drawerHardwareList(plan, config, 'in').find(i => i.key === 'slides').qty, 7);
   const guide = drawerGuideSteps(plan, config, 'in');
-  assert.match(guide.steps.find(s => s.id === 'case').instructions.join(' '), /partition/);
+  assert.match(guide.steps.find(s => s.id === 'case-inside').instructions.join(' '), /partition/);
   assert.match(guide.steps.find(s => s.id === 'slides').instructions.join(' '), /column 2 drawer 3 at/);
   const names = new Set(guide.solids.map(s => s.name));
   for (const step of guide.steps) for (const n of [...(step.scene?.visible ?? []), ...(step.scene?.highlight ?? [])]) assert.ok(names.has(n), n);

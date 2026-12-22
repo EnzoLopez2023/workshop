@@ -107,11 +107,9 @@ export function drawerPartFaces(plan: DrawerPlan, config: DrawerConfig): PartFac
       }, face.part, bookcaseSideCut(bk.config)))
     : [];
 
-  // The back's rabbet (a groove with a wall cleat) along each side; a screwed-in back needs none.
+  // The back's rabbet (a groove when the sides run on past the back, for a wall cleat or to scribe) along each side; a screwed-in back needs none.
   const backRabbet = (length: number, width: number): Feature[] => (plan.backJoint === 'screwed' ? []
-    : [plan.cleatGap > 0
-      ? { kind: 'pocket', label: 'Back groove', u: 0, v: width - plan.cleatGap - config.backThickness, length, width: config.backThickness, depth: T / 2 }
-      : { kind: 'pocket', label: 'Back rabbet', u: 0, v: width - config.backThickness, length, width: config.backThickness, depth: T / 2 }]);
+    : [{ kind: 'pocket', label: plan.cleatGap + plan.scribe > 0 ? 'Back groove' : 'Back rabbet', u: 0, v: width - plan.scribe - plan.cleatGap - config.backThickness, length, width: config.backThickness, depth: T / 2 }]);
 
   for (const part of sheetParts(plan.parts)) {
     if (bookFaces.some(face => face.part === part.name) || deskFaces.some(face => face.part === part.name)) continue;

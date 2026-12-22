@@ -62,7 +62,7 @@ test('open cubbies: no drawer parts or slides, a fixed shelf for a floor, and th
   const blocks = drawerJigs(plan, config, f).find(j => j.face.id.startsWith('slide-spacer'));
   assert.equal(1 + (blocks.extraFaces?.length ?? 0), 3);
   const guide = drawerGuideSteps(plan, config, 'in');
-  assert.match(guide.steps.find(s => s.id === 'case').instructions.join(' '), /cubby shelves/);
+  assert.match(guide.steps.find(s => s.id === 'case-inside').instructions.join(' '), /cubby shelves/);
   const read = readSavedDrawerDesign(JSON.parse(JSON.stringify(toSavedDrawerDesign(config, 'in'))));
   assert.deepEqual(drawerDesignToFields(read).insertKinds, ['none', 'cubby', 'none', 'none', 'cubby']);
 });

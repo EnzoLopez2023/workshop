@@ -69,7 +69,7 @@ test('pocket-screwed boxes: guide, hardware and CNC files drop the rabbets', () 
   assert.doesNotMatch(text, /side’s rabbets|side rabbets|Brad/);
   assert.match(text, /pocket screws/);
   assert.ok(guide.steps.some(s => s.title === 'Drill the box pocket holes'));
-  assert.equal(guide.steps.find(s => s.id === 'joinery').title, 'Cut the back rabbet and the bottom grooves');
+  assert.equal(guide.steps.find(s => s.id === 'joinery').title, 'Cut the drawer bottom grooves');
 
   const items = drawerHardwareList(plan, config, 'in');
   const screws = items.find(i => i.key === 'box-pocket-screws');
@@ -123,10 +123,10 @@ test('a countertop replaces the full top with a front and a back stretcher', () 
   assert.ok(items.some(i => i.key === 'butcher-block') && items.some(i => i.key === 'figure8'));
 
   const guide = drawerGuideSteps(plan, config, 'in');
-  const caseStep = guide.steps.find(s => s.id === 'case');
+  const caseStep = guide.steps.find(s => s.id === 'case-side');
   assert.match(caseStep.summary, /top stretchers and bottom/);
   assert.ok(caseStep.parts.some(p => p.name === 'Top stretcher'));
-  assert.ok(caseStep.scene.highlight.includes('Top stretcher, front'));
+  assert.ok(caseStep.scene.highlight.some(n => n.endsWith('Top stretcher, front')));
   const fit = guide.steps.find(s => s.id === 'countertop');
   assert.match(fit.instructions.join(' '), /up through the front and back stretchers/);
 });

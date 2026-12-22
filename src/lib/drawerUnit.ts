@@ -1366,8 +1366,8 @@ export function buildDrawerPlan(config: DrawerConfig): DrawerPlan {
   parts.push({ name: 'Side', qty: 2, length: sideLength, width: caseDepth - caseBanding + scribe, thickness: T,
     note: [backJoint === 'screwed'
       ? `The back fits between the sides${cleatGap > 0 ? `, ${f(cleatGap)} in from the back edge (room for the cleat)` : ', flush with their back edges'}; no rabbet`
-      : cleatGap > 0
-        ? `${f(backT)} × ${f(T / 2)} groove for the back, ${f(cleatGap)} in from the back edge (room for the cleat)`
+      : cleatGap + scribe > 0
+        ? `${f(backT)} × ${f(T / 2)} groove for the back, ${f(cleatGap + scribe)} in from the back edge${cleatGap > 0 ? ' (room for the cleat)' : ''}`
         : `${f(backT)} × ${f(T / 2)} rabbet on the back inside edge for the back`,
     ...(scribe > 0 ? [`${f(scribe)} extra past the back edge to scribe to the wall; trim to fit on site`] : []),
     ...(baseKind === 'kick' ? [`${f(basePlan!.setback)} × ${f(B)} toe-kick notch at the front of the bottom end`] : [])].join('; '), material: 'plywood' });

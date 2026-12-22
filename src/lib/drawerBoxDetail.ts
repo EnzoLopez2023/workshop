@@ -16,6 +16,7 @@ import {
   type DrawerLayout,
   type DrawerPlan,
 } from './drawerUnit.ts';
+import { JOINT_COLORS, jointPen, jointSvg } from './jointDrawing.ts';
 import type { Solid } from './shelving.ts';
 
 /** The groove is a hair wider than the bottom so it slides in (matches the CNC export). */
@@ -259,8 +260,6 @@ export function boxDetail(plan: DrawerPlan, config: DrawerConfig): BoxDetail | n
 
 // ── Dimensioned joint drawing ────────────────────────────────────────────────
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
 /**
  * Two close-ups of the box joinery at full size or larger: the front corner seen
  * from above (the rabbet), and a section through a side at the bottom groove.
@@ -275,45 +274,8 @@ export function boxJointDetail(config: DrawerConfig, f: (inches: number) => stri
   const gw = bottomGrooveWidth(bt);
   const s = Math.min(170, Math.max(70, 64 / Math.max(b, 0.1))); // px per inch
   const reach = 1.6; // how far each part runs before the drawing stops, inches
-  const ink = '#15332e';
-  const wood = '#e8cfa4';
-  const wood2 = '#d7b47f';
-  const glue = '#2f7fb0';
-  const cutRed = '#c0552f';
-  const out: string[] = [];
-
-  const poly = (pts: [number, number][], fill: string, extra = '') =>
-    out.push(`<polygon points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}" fill="${fill}" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"${extra}/>`);
-  const line = (x1: number, y1: number, x2: number, y2: number, color = ink, width = 1, extra = '') =>
-    out.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${color}" stroke-width="${width}"${extra}/>`);
-  const text = (x: number, y: number, label: string, anchor: 'start' | 'middle' | 'end' = 'middle', size = 13, weight = 400, color = ink) =>
-    out.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}" fill="${color}" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(label)}</text>`);
-  /** Dimension between two points on a horizontal or vertical line, label beside it. */
-  const dim = (x1: number, y1: number, x2: number, y2: number, label: string, side: 'above' | 'below' | 'left' | 'right') => {
-    line(x1, y1, x2, y2, ink, 1, ' marker-start="url(#arrow)" marker-end="url(#arrow)"');
-    const vertical = Math.abs(x1 - x2) < 0.5;
-    const tick = 5;
-    if (vertical) { line(x1 - tick, y1, x1 + tick, y1); line(x2 - tick, y2, x2 + tick, y2); }
-    else { line(x1, y1 - tick, x1, y1 + tick); line(x2, y2 - tick, x2, y2 + tick); }
-    const mx = (x1 + x2) / 2;
-    const my = (y1 + y2) / 2;
-    if (side === 'above') text(mx, my - 8, label);
-    else if (side === 'below') text(mx, my + 18, label);
-    else if (side === 'left') text(mx - 9, my + 4, label, 'end');
-    else text(mx + 9, my + 4, label, 'start');
-  };
-  /** A wavy break line where a part runs on past the drawing. */
-  const breakLine = (x1: number, y1: number, x2: number, y2: number) => {
-    const n = 4;
-    const pts: string[] = [];
-    for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      const wobble = (i % 2 ? 1 : -1) * (i === 0 || i === n ? 0 : 4);
-      const vertical = Math.abs(x1 - x2) < 0.5;
-      pts.push(`${(x1 + (x2 - x1) * t + (vertical ? wobble : 0)).toFixed(1)},${(y1 + (y2 - y1) * t + (vertical ? 0 : wobble)).toFixed(1)}`);
-    }
-    out.push(`<polyline points="${pts.join(' ')}" fill="none" stroke="${ink}" stroke-width="1" stroke-dasharray="3 2"/>`);
-  };
+  const { wood, wood2, glue, cutRed } = JOINT_COLORS;
+  const { out, poly, line, text, dim, breakLine } = jointPen();
 
   // ── Panel A: the front left corner from above ──
   // Plan coordinates: x across the box, z back from the box front; drawn with the front at the bottom.
@@ -381,12 +343,7 @@ export function boxJointDetail(config: DrawerConfig, f: (inches: number) => stri
 
   const width = bxp(bEnd) + 110;
   const height = Math.max(az(0) + 84, byp(0) + 60);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.ceil(width)} ${Math.ceil(height)}" width="${Math.ceil(width)}" height="${Math.ceil(height)}" font-family="-apple-system, 'Segoe UI', system-ui, sans-serif">`
-    + `<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="${ink}"/></marker></defs>`
-    + `<rect width="100%" height="100%" fill="#ffffff"/>`
-    + out.join('')
-    + `<text x="16" y="${Math.ceil(height) - 12}" font-size="11" fill="#58716b">Blue: glue faces. ${pocket ? 'Red: the pocket screw; red dashes: the groove' : 'Red dashes: the groove'}. Not to scale between the two views.</text>`
-    + '</svg>';
+  const svg = jointSvg(width, height, out, `Blue: glue faces. ${pocket ? 'Red: the pocket screw; red dashes: the groove' : 'Red dashes: the groove'}. Not to scale between the two views.`);
   return {
     title: pocket
       ? `Box joints up close: pocket-screwed butt joints, ${f(gw)} groove ${f(gd)} deep, ${f(gy)} up`
