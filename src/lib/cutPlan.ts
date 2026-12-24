@@ -314,79 +314,74 @@ export function optimizeCuts(
   };
 }
 
+/** Room left at the sheet's far edge when it costs no extra sheet, so a trimmed or rough edge doesn't spoil the last strip. */
+const EDGE_ALLOWANCES = [0.5, 0.25, 0];
+
 /**
- * Lays pieces out the way a sheet is actually broken down: full-length rips (strips) across
- * the sheet, each crosscut into columns, with shorter pieces stacked in a column. Same-size
- * parts end up side by side in rows, so one fence setting cuts a whole group, and every cut
- * runs edge to edge. One stock size, as many sheets as it takes.
+ * Lays pieces out the way the cutting order cuts them: full-length strips ripped at each
+ * width, then crosscut. A piece's length always runs along the sheet, which is the grain;
+ * only a piece wider than the sheet is turned. One stock size, as many sheets as it takes.
+ *
+ * When full strips would need another sheet, narrower pieces are ripped from the leftover
+ * ends of wider strips instead, still with the grain.
  */
-export function optimizeCutsInStrips(stock: Pick<StockSheet, 'id' | 'length' | 'width'>, pieces: CutPiece[], kerf: number): CutPlanResult {
+export function optimizeCutsWithGrain(stock: Pick<StockSheet, 'id' | 'length' | 'width'>, pieces: CutPiece[], kerf: number): CutPlanResult & { endsReused: boolean } {
   const L = stock.length;
   const W = stock.width;
   const EPS = 1e-6;
-  interface Column { x: number; w: number; usedY: number }
-  interface Strip { y: number; h: number; usedX: number; columns: Column[] }
-  interface Sheet { strips: Strip[]; usedY: number; placed: PlacedPiece[] }
-  const sheets: Sheet[] = [];
+  interface Cut { piece: CutPiece; l: number; w: number }
   const unplaced: string[] = [];
+  const cuts: Cut[] = [];
+  for (const piece of pieces) {
+    const turned = piece.width > W + EPS && piece.length <= W + EPS;
+    const l = turned ? piece.width : piece.length;
+    const w = turned ? piece.length : piece.width;
+    if (l <= L + EPS && w <= W + EPS) cuts.push({ piece, l, w });
+    else unplaced.push(piece.partName);
+  }
+  cuts.sort((a, b) => (Math.abs(a.w - b.w) > EPS ? b.w - a.w : b.l - a.l));
 
-  // Long side along the sheet where it fits (the grain), widest rips first, longest first within a rip.
-  const oriented = pieces.map(p => {
-    const long = Math.max(p.length, p.width);
-    const short = Math.min(p.length, p.width);
-    return long <= L + EPS && short <= W + EPS ? { piece: p, l: long, w: short } : { piece: p, l: short, w: long };
-  });
-  oriented.sort((a, b) => b.w - a.w || b.l - a.l);
-
-  for (const { piece, l, w } of oriented) {
-    const fits = (pl: number, pw: number) => pl <= L + EPS && pw <= W + EPS;
-    const turns = ([[l, w], ...(Math.abs(l - w) > EPS ? [[w, l]] : [])] as [number, number][]).filter(([pl, pw]) => fits(pl, pw));
-    if (turns.length === 0) { unplaced.push(piece.partName); continue; }
-    const put = (sheet: Sheet, x: number, y: number, pl: number, pw: number) =>
-      sheet.placed.push({ pieceId: piece.id, partName: piece.partName, length: pl, width: pw, x, y });
-    let done = false;
-
-    // 1 ── On top of a shorter stack in an existing column, or a new column in an existing strip.
-    for (const [pl, pw] of turns) {
-      let best: { sheet: Sheet; strip: Strip; column: Column; slack: number } | null = null;
-      for (const sheet of sheets) for (const strip of sheet.strips) for (const column of strip.columns) {
-        if (pl <= column.w + EPS && column.usedY + pw <= strip.h + EPS) {
-          const slack = column.w - pl;
-          if (!best || slack < best.slack) best = { sheet, strip, column, slack };
+  const pack = (reuseEnds: boolean, usable: number): PlacedPiece[][] => {
+    interface Column { x: number; w: number; usedY: number }
+    interface Strip { h: number; usedX: number; columns: Column[]; placed: PlacedPiece[] }
+    const strips: Strip[] = [];
+    for (const { piece, l, w } of cuts) {
+      const put = (strip: Strip, x: number, y: number) => strip.placed.push({ pieceId: piece.id, partName: piece.partName, length: l, width: w, x, y });
+      if (reuseEnds) {
+        const spot = strips.flatMap(strip => strip.columns.map(column => ({ strip, column })))
+          .filter(({ strip, column }) => l <= column.w + EPS && column.usedY + w <= strip.h + EPS)
+          .sort((a, b) => a.column.w - b.column.w)[0];
+        if (spot) {
+          put(spot.strip, spot.column.x, spot.column.usedY);
+          spot.column.usedY += w + kerf;
+          continue;
         }
       }
-      if (best) {
-        put(best.sheet, best.column.x, best.strip.y + best.column.usedY, pl, pw);
-        best.column.usedY += pw + kerf;
-        done = true;
-        break;
-      }
-      for (const sheet of sheets) {
-        const strip = sheet.strips.find(s => pw <= s.h + EPS && s.usedX + pl <= L + EPS);
-        if (!strip) continue;
-        put(sheet, strip.usedX, strip.y, pl, pw);
-        strip.columns.push({ x: strip.usedX, w: pl, usedY: pw + kerf });
-        strip.usedX += pl + kerf;
-        done = true;
-        break;
-      }
-      if (done) break;
+      let strip = strips.find(s => (reuseEnds ? w <= s.h + EPS : Math.abs(s.h - w) < EPS) && s.usedX + l <= L + EPS);
+      if (!strip) { strip = { h: w, usedX: 0, columns: [], placed: [] }; strips.push(strip); }
+      put(strip, strip.usedX, 0);
+      strip.columns.push({ x: strip.usedX, w: l, usedY: w + kerf });
+      strip.usedX += l + kerf;
     }
-    if (done) continue;
+    const sheets: { usedY: number; placed: PlacedPiece[] }[] = [];
+    for (const strip of strips) {
+      let sheet = sheets.find(s => s.usedY + strip.h <= usable + EPS);
+      if (!sheet) { sheet = { usedY: 0, placed: [] }; sheets.push(sheet); }
+      const y = sheet.usedY;
+      sheet.placed.push(...strip.placed.map(p => ({ ...p, y: p.y + y })));
+      sheet.usedY += strip.h + kerf;
+    }
+    return sheets.map(s => s.placed);
+  };
 
-    // 2 ── A new strip on a sheet with room, else on a new sheet.
-    const [pl, pw] = turns[0];
-    let sheet = sheets.find(s => s.usedY + pw <= W + EPS);
-    if (!sheet) { sheet = { strips: [], usedY: 0, placed: [] }; sheets.push(sheet); }
-    const strip: Strip = { y: sheet.usedY, h: pw, usedX: pl + kerf, columns: [{ x: 0, w: pl, usedY: pw + kerf }] };
-    sheet.strips.push(strip);
-    put(sheet, 0, strip.y, pl, pw);
-    sheet.usedY += pw + kerf;
-  }
+  // Fewest sheets; then plain full strips over reused ends; then the most room at the edge.
+  const { sheets, endsReused } = [false, true]
+    .flatMap(reuse => EDGE_ALLOWANCES.map(edge => ({ sheets: pack(reuse, W - edge), endsReused: reuse })))
+    .reduce((best, option) => (option.sheets.length < best.sheets.length ? option : best));
 
-  const layouts: SheetLayout[] = sheets.map((sheet, i) => {
-    const used = sheet.placed.reduce((sum, p) => sum + p.length * p.width, 0);
-    return { sheetIndex: i, stockId: stock.id, sheetLength: L, sheetWidth: W, placed: sheet.placed, wastePercent: (1 - used / (L * W)) * 100 };
+  const layouts: SheetLayout[] = sheets.map((placed, i) => {
+    const used = placed.reduce((sum, p) => sum + p.length * p.width, 0);
+    return { sheetIndex: i, stockId: stock.id, sheetLength: L, sheetWidth: W, placed, wastePercent: (1 - used / (L * W)) * 100 };
   });
   const usedArea = layouts.reduce((s, l) => s + l.placed.reduce((a, p) => a + p.length * p.width, 0), 0);
   return {
@@ -396,7 +391,45 @@ export function optimizeCutsInStrips(stock: Pick<StockSheet, 'id' | 'length' | '
     totalCuts: layouts.reduce((s, l) => s + l.placed.length, 0),
     skippedPieces: [],
     unplacedPieces: [...new Set(unplaced)],
+    endsReused,
   };
+}
+
+/** The pieces that can't be cut from what's left of these sheets, turned either way (for jigs, where grain doesn't matter). */
+export function piecesBeyondOffcuts(layouts: SheetLayout[], pieces: CutPiece[], kerf: number): CutPiece[] {
+  const EPS = 1e-6;
+  // Every largest empty rectangle that remains after taking a part and its kerf out of the free ones.
+  const without = (free: FreeRect[], x: number, y: number, w: number, h: number): FreeRect[] => {
+    const out = free.flatMap(r => {
+      if (x >= r.x + r.w - EPS || x + w <= r.x + EPS || y >= r.y + r.h - EPS || y + h <= r.y + EPS) return [r];
+      return [
+        { ...r, w: x - r.x },
+        { ...r, x: x + w, w: r.x + r.w - x - w },
+        { ...r, h: y - r.y },
+        { ...r, y: y + h, h: r.y + r.h - y - h },
+      ].filter(n => n.w > EPS && n.h > EPS);
+    });
+    return out.filter((r, i) => !out.some((o, j) => j !== i
+      && o.x <= r.x + EPS && o.y <= r.y + EPS && o.x + o.w >= r.x + r.w - EPS && o.y + o.h >= r.y + r.h - EPS
+      && (j < i || o.w * o.h > r.w * r.h + EPS)));
+  };
+  const sheets = layouts.map(l => l.placed.reduce(
+    (free, p) => without(free, p.x - kerf, p.y - kerf, p.length + 2 * kerf, p.width + 2 * kerf),
+    [{ x: 0, y: 0, w: l.sheetLength, h: l.sheetWidth }] as FreeRect[],
+  ));
+  return [...pieces].sort((a, b) => b.length * b.width - a.length * a.width).filter(piece => {
+    let best: { sheet: number; rect: FreeRect; l: number; w: number; score: number } | null = null;
+    sheets.forEach((free, sheet) => free.forEach(rect => {
+      for (const [l, w] of [[piece.length, piece.width], [piece.width, piece.length]]) {
+        const score = bssfScore(l, w, rect);
+        if (score !== null && (!best || score < best.score)) best = { sheet, rect, l, w, score };
+      }
+    }));
+    const spot = best as { sheet: number; rect: FreeRect; l: number; w: number; score: number } | null;
+    if (!spot) return true;
+    sheets[spot.sheet] = without(sheets[spot.sheet], spot.rect.x - kerf, spot.rect.y - kerf, spot.l + 2 * kerf, spot.w + 2 * kerf);
+    return false;
+  });
 }
 
 function placePiece(sheet: OpenSheet, rectIdx: number, piece: CutPiece, kerf: number, rotated = false) {

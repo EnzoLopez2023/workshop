@@ -2,7 +2,7 @@
 // design at a glance, cut list, cutting order, hardware and cost, shop jigs and
 // 3D-print list — ahead of the illustrated build guide (see guidePrintHtml).
 
-import { escapeHtmlText as esc, planSheetsByThickness } from './buildGuide.ts';
+import { ENDS_REUSED_NOTE, escapeHtmlText as esc, planSheetsByThickness } from './buildGuide.ts';
 import { cuttingOrder } from './cuttingOrder.ts';
 import { jigCuts, type DrawerJig } from './drawerExport.ts';
 import { jigVisual } from './drawerJigVisuals.ts';
@@ -66,12 +66,14 @@ export function drawerPacketHtml(input: {
   </section>`;
 
   const order = cuttingOrder(sheetParts(plan.parts), metric ? 2440 / 25.4 : 96, metric ? 3.2 / 25.4 : 1 / 8);
+  const reused = planSheetsByThickness(sheetParts(plan.parts), units).filter(g => g.sheets.endsReused).map(g => g.thickness);
   const cutting = `
   <section class="packet">
     <h2>Cutting order</h2>
     <p class="summary">Set the fence once for each width, cut everything listed under it, then move on.</p>
     ${order.map(g => `
       <h3>${esc(f(g.thickness))} plywood — ${g.fenceSettings} fence and ${g.stopSettings} stop settings</h3>
+      ${reused.some(t => Math.abs(t - g.thickness) < 1e-6) ? `<p class="summary">${ENDS_REUSED_NOTE}</p>` : ''}
       <ol>${g.rips.map(r => `<li><strong>Rip fence at ${esc(f(r.width))}</strong>: ${r.strips} strip${r.strips === 1 ? '' : 's'}
         <ul>${r.crosscuts.map(c => `<li>Stop at ${esc(f(c.length))}: ${c.qty} — ${esc(c.parts.join(', '))}</li>`).join('')}</ul></li>`).join('')}</ol>`).join('')}
   </section>`;

@@ -2,7 +2,7 @@
 // carries its instructions plus a scene description (which parts are shown,
 // which are highlighted, and from where) that the renderer turns into an image.
 
-import { buildColorMap, optimizeCuts, optimizeCutsInStrips, type CutPiece, type SheetLayout } from './cutPlan.ts';
+import { buildColorMap, optimizeCutsWithGrain, piecesBeyondOffcuts, type CutPiece, type SheetLayout } from './cutPlan.ts';
 import { formatSag, hardwareList, quantityLabel, sagCheck, SHELF_LOADS } from './shelfEstimate.ts';
 import {
   decimalString,
@@ -100,6 +100,8 @@ export interface GuideSheets {
   yieldPercent: number;
   /** Parts that fit no full sheet. */
   unplaced: string[];
+  /** To save a sheet, narrow parts come from the ends of wider strips: fewer full strips than the cutting order counts. */
+  endsReused: boolean;
 }
 
 export interface GuideStep {
@@ -242,37 +244,45 @@ export function planShelfSheetGroups(plan: ShelfPlan, config: ShelfConfig, units
   return ordered.length ? ordered : [{ thickness: config.thickness, sheets: planPartSheets([], config.thickness, units) }];
 }
 
-/** Lays parts of one thickness out on full 4×8 (or 2440×1220) sheets with a typical kerf. */
+const sheetStock = (units: LengthUnit) => (units === 'mm'
+  ? { id: 'sheet', length: 2440 / MM_PER_INCH, width: 1220 / MM_PER_INCH, kerf: 3.2 / MM_PER_INCH }
+  : { id: 'sheet', length: 96, width: 48, kerf: 0.125 });
+
+const partPieces = (parts: ShelfPart[], thicknessInches: number): CutPiece[] => parts.flatMap(part => Array.from({ length: part.qty }, (_, i) => ({
+  id: `${part.name}-${i}`,
+  partName: part.name,
+  length: part.length,
+  width: part.width,
+  material: 'plywood',
+  thickness: decimalString(thicknessInches),
+})));
+
+/**
+ * Lays parts of one thickness out on full 4×8 (or 2440×1220) sheets with a typical kerf: the
+ * cutting order's strips, with every part's length along the grain.
+ */
 export function planPartSheets(parts: ShelfPart[], thicknessInches: number, units: LengthUnit): GuideSheets {
-  const metric = units === 'mm';
-  const sheetLength = metric ? 2440 / MM_PER_INCH : 96;
-  const sheetWidth = metric ? 1220 / MM_PER_INCH : 48;
-  const kerf = metric ? 3.2 / MM_PER_INCH : 0.125;
-  const thickness = decimalString(thicknessInches);
-  const pieces: CutPiece[] = parts.flatMap(part => Array.from({ length: part.qty }, (_, i) => ({
-    id: `${part.name}-${i}`,
-    partName: part.name,
-    length: part.length,
-    width: part.width,
-    material: 'plywood',
-    thickness,
-  })));
-  // Rips and crosscuts in tidy rows, unless free-form nesting saves a whole sheet.
-  const nested = optimizeCuts(
-    [{ id: 'sheet', length: sheetLength, width: sheetWidth, qty: 999, label: '', thickness }],
-    pieces,
-    kerf,
-  );
-  const strips = optimizeCutsInStrips({ id: 'sheet', length: sheetLength, width: sheetWidth }, pieces, kerf);
-  const result = strips.totalSheets <= nested.totalSheets && strips.unplacedPieces.length <= nested.unplacedPieces.length ? strips : nested;
+  const stock = sheetStock(units);
+  const result = optimizeCutsWithGrain(stock, partPieces(parts, thicknessInches), stock.kerf);
   return {
     layouts: result.layouts,
     colors: buildColorMap(result.layouts),
-    sheetSize: `${formatLength(sheetLength, units)} × ${formatLength(sheetWidth, units)}`,
-    kerf: formatLength(kerf, units),
+    sheetSize: `${formatLength(stock.length, units)} × ${formatLength(stock.width, units)}`,
+    kerf: formatLength(stock.kerf, units),
     yieldPercent: result.overallYieldPercent,
     unplaced: result.unplacedPieces,
+    endsReused: result.endsReused,
   };
+}
+
+/** Said beside a cutting order whose strip counts the sheet layout undercuts. */
+export const ENDS_REUSED_NOTE = 'To save a sheet, the sheet layout rips some narrow parts from the leftover ends of wider strips. Rip the full strips it shows, which are fewer than listed here, and cut the rest from those ends at the same fence settings.';
+
+/** Sheets to buy on top of `sheets` for extra parts that may be cut from the offcuts, turned either way. */
+export function extraSheetsFor(sheets: GuideSheets, extra: ShelfPart[], thicknessInches: number, units: LengthUnit): number {
+  const stock = sheetStock(units);
+  const left = piecesBeyondOffcuts(sheets.layouts, partPieces(extra, thicknessInches), stock.kerf);
+  return optimizeCutsWithGrain(stock, left, stock.kerf).totalSheets;
 }
 
 /** One sheet plan per plywood thickness, thickest first. */

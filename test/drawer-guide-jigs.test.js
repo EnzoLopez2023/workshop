@@ -4,7 +4,7 @@ import { buildDrawerPlan, DEFAULT_PULL, sheetParts } from '../src/lib/drawerUnit
 import { drawerFeatureSummary, drawerJigs, drawerPartFaces, jigCuts } from '../src/lib/drawerExport.ts';
 import { drawerGuideSteps } from '../src/lib/drawerGuide.ts';
 import { drawerPacketHtml } from '../src/lib/buildPacket.ts';
-import { guidePrintHtml } from '../src/lib/buildGuide.ts';
+import { extraSheetsFor, guidePrintHtml, planPartSheets, planSheetsByThickness } from '../src/lib/buildGuide.ts';
 import { cuttingOrder } from '../src/lib/cuttingOrder.ts';
 import { formatLength } from '../src/lib/shelving.ts';
 
@@ -76,4 +76,46 @@ test('the packet and a side\u2019s CNC summary say what they mean', () => {
   assert.match(html, /Make the shop jigs/);
   assert.match(html, /Jigs for this step:/);
   assert.doesNotMatch(html, /undefined|NaN/);
+});
+
+/** Full-length strips on a sheet plan: one for each fence setting down the sheets' left edges. */
+const strips = sheets => sheets.layouts.flatMap(l => l.placed.filter(p => p.x === 0));
+
+test('sheet layouts are the cutting order\u2019s strips, with every part along the grain', () => {
+  const parts = sheetParts(plan.parts);
+  const order = cuttingOrder(parts);
+  for (const { thickness, sheets } of planSheetsByThickness(parts, 'in')) {
+    assert.equal(sheets.endsReused, false);
+    for (const p of sheets.layouts.flatMap(l => l.placed)) {
+      const part = parts.find(x => x.name === p.partName);
+      // Only the back is wider than a sheet, so only the back is turned.
+      const [length, width] = part.width > 48 ? [part.width, part.length] : [part.length, part.width];
+      assert.ok(Math.abs(p.length - length) < 1e-6 && Math.abs(p.width - width) < 1e-6, `${p.partName} runs along the grain`);
+    }
+    for (const rip of order.find(g => g.thickness === thickness).rips) {
+      assert.equal(strips(sheets).filter(p => Math.abs(p.width - rip.width) < 1e-6).length, rip.strips, `${rip.width} strips`);
+    }
+  }
+  assert.deepEqual(planSheetsByThickness(parts, 'in').map(g => g.sheets.layouts.length), [4, 2, 1]);
+});
+
+test('narrow parts come from strip ends only when that saves a sheet, still along the grain', () => {
+  const part = (name, qty, length, width) => ({ name, qty, length, width, thickness: 0.75 });
+  const parts = [part('Panel', 2, 60, 23), part('Rail', 8, 30, 5)];
+  const sheets = planPartSheets(parts, 0.75, 'in');
+  assert.equal(sheets.layouts.length, 1);
+  assert.equal(sheets.endsReused, true);
+  const placed = sheets.layouts[0].placed;
+  assert.equal(placed.length, 10);
+  assert.ok(placed.every(p => p.length > p.width));
+  placed.forEach((a, i) => placed.slice(i + 1).forEach(b => assert.ok(
+    a.x + a.length <= b.x + 1e-6 || b.x + b.length <= a.x + 1e-6 || a.y + a.width <= b.y + 1e-6 || b.y + b.width <= a.y + 1e-6, `${a.partName} overlaps ${b.partName}`)));
+});
+
+test('extra parts use real offcuts before new sheets', () => {
+  const part = (qty, length, width) => ({ name: 'P', qty, length, width, thickness: 0.75 });
+  const sheets = planPartSheets([part(1, 96, 30)], 0.75, 'in'); // leaves 96 × 17 7/8
+  assert.equal(extraSheetsFor(sheets, [part(5, 17, 18)], 0.75, 'in'), 0, 'turned to fit');
+  assert.equal(extraSheetsFor(sheets, [part(6, 17, 18)], 0.75, 'in'), 1);
+  assert.equal(extraSheetsFor(sheets, [part(1, 20, 20)], 0.75, 'in'), 1);
 });

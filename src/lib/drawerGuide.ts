@@ -1,7 +1,7 @@
 // Step-by-step build guide for a Drawer Builder unit, in the same shape as the
 // Shelf Builder's guide (see buildGuide.ts) so it renders and prints the same way.
 
-import { planPartSheets, planSheetsByThickness, type BuildGuide, type GuidePart, type GuideStep } from './buildGuide.ts';
+import { extraSheetsFor, planPartSheets, planSheetsByThickness, type BuildGuide, type GuidePart, type GuideStep } from './buildGuide.ts';
 import {
   BOTTOM_GROOVE_DEPTH,
   BOTTOM_GROOVE_OFFSET,
@@ -142,8 +142,8 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
       title: `Lay out the ${f(group.thickness)} sheet${count === 1 ? '' : 's'}`,
       summary: `${count} sheet${count === 1 ? '' : 's'} of ${group.sheets.sheetSize} ${f(group.thickness)} plywood, ${group.sheets.kerf} kerf, about ${group.sheets.yieldPercent.toFixed(0)}% used.`,
       instructions: [
-        'Mark each part on the sheet as shown before cutting, so a mistake costs a line of pencil and not a part.',
-        'Keep the grain running the long way on fronts and sides so they look like one piece.',
+        'The grain runs left to right in every drawing. Rip the sheet into the strips shown, full length, then crosscut each strip into its parts.',
+        'Mark the strips and parts in pencil first, and check them against the cut list, so a mistake costs a line and not a part.',
       ],
       parts: [],
       tips: [],
@@ -185,8 +185,9 @@ export function drawerGuideSteps(plan: DrawerPlan, config: DrawerConfig, units: 
       const area = jigParts.reduce((a, p) => a + p.length * p.width * p.qty, 0) / 144;
       if (area < 0.5) return `${f(t)}: small scraps are enough.`;
       if (!own.length) return `${f(t)}: about ${Math.ceil(area * 1.25)} sq ft of MDF or plywood. The cabinet has no parts this thick, so buy a small panel.`;
-      const before = planPartSheets(own, t, units).layouts.length;
-      const extra = planPartSheets([...own, ...jigParts], t, units).layouts.length - before;
+      const sheets = planPartSheets(own, t, units);
+      const before = sheets.layouts.length;
+      const extra = extraSheetsFor(sheets, jigParts, t, units);
       return extra > 0
         ? `${f(t)}: these don’t all fit in the offcuts. Allow ${extra} more sheet${extra === 1 ? '' : 's'}, or use scrap you have.`
         : `${f(t)}: they all fit in the offcuts of the cabinet’s ${before === 1 ? 'sheet' : `${before} sheets`}.`;

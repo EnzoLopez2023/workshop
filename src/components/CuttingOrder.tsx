@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { ENDS_REUSED_NOTE, planSheetsByThickness } from '../lib/buildGuide';
 import { cuttingOrder } from '../lib/cuttingOrder';
 import { formatLength, type LengthUnit, type ShelfPart } from '../lib/shelving';
 
@@ -12,6 +13,7 @@ export default function CuttingOrder({ parts, units }: Props) {
   const f = (inches: number) => formatLength(inches, units);
   const metric = units === 'mm';
   const order = useMemo(() => cuttingOrder(parts, metric ? 2440 / 25.4 : 96, metric ? 3.2 / 25.4 : 1 / 8), [parts, metric]);
+  const reused = useMemo(() => planSheetsByThickness(parts, units).filter(g => g.sheets.endsReused).map(g => g.thickness), [parts, units]);
   return (
     <div className="cutting-order">
       {order.map(group => (
@@ -20,6 +22,7 @@ export default function CuttingOrder({ parts, units }: Props) {
             {f(group.thickness)} plywood
             <small> · {group.fenceSettings} fence setting{group.fenceSettings === 1 ? '' : 's'}, {group.stopSettings} stop setting{group.stopSettings === 1 ? '' : 's'}</small>
           </h3>
+          {reused.some(t => Math.abs(t - group.thickness) < 1e-6) && <p className="shelf-group-note">{ENDS_REUSED_NOTE}</p>}
           <ol className="cutting-order-rips">
             {group.rips.map(rip => (
               <li key={rip.width}>
