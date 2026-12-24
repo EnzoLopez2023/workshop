@@ -299,20 +299,21 @@ export function sideLayoutDetail(plan: DrawerPlan, config: DrawerConfig, f: (inc
   const depth = plan.caseDepth + plan.scribe;
   const cut = backCut(plan, config);
   const kick = plan.base?.kind === 'kick' ? plan.base : null;
-  const s = Math.min(420 / h, 420 / depth);
+  // Small against its lettering, so the labels still read when printed.
+  const s = Math.min(250 / h, 250 / depth);
   const X = (z: number) => 150 + z * s;
   const Y = (y: number) => 70 + (h - y) * s;
   text(X(0), 30, 'Inside face, front edge at the left', 'start', 15, 600);
   poly((kick ? [[kick.setback, 0], [depth, 0], [depth, h], [0, h], [0, up], [kick.setback, up]] : [[0, 0], [depth, 0], [depth, h], [0, h]]).map(([z, y]): Pt => [X(z), Y(y)]), wood);
   const band = (z0: number, z1: number, a: number, b: number, label: string) => {
     poly([[X(z0), Y(a)], [X(z1), Y(a)], [X(z1), Y(b)], [X(z0), Y(b)]], '#cfe3ee', ' stroke-dasharray="4 3"');
-    if (label) text((X(z0) + X(z1)) / 2, (Y(a) + Y(b)) / 2 + 4, label, 'middle', 11, 600);
+    if (label) text((X(z0) + X(z1)) / 2, (Y(a) + Y(b)) / 2 + 4, label, 'middle', 12.5, 600);
   };
   if (plan.topStretchers) {
     const w = plan.topStretchers.width;
     band(0, w, h - T, h, '');
     band(id - w, id, h - T, h, '');
-    text(X(id / 2), Y(h - T) + 18, 'top stretchers', 'middle', 11, 600);
+    text(X(id / 2), Y(h - T) + 18, 'top stretchers', 'middle', 12.5, 600);
     dim(X(0), Y(h) - 12, X(w), Y(h) - 12, f(w), 'above');
     dim(X(id - w), Y(h) - 12, X(id), Y(h) - 12, f(w), 'above');
   } else band(0, id, h - T, h, 'top');
@@ -320,7 +321,7 @@ export function sideLayoutDetail(plan: DrawerPlan, config: DrawerConfig, f: (inc
   if (kick) {
     band(kick.setback, kick.setback + T, 0, up, '');
     band(plan.caseDepth - T, plan.caseDepth, 0, up, '');
-    text((X(kick.setback + T) + X(plan.caseDepth - T)) / 2, Y(up / 2) + 4, '← toe kick · nailer →', 'middle', 11, 600);
+    text((X(kick.setback + T) + X(plan.caseDepth - T)) / 2, Y(up / 2) + 4, '← toe kick · nailer →', 'middle', 12.5, 600);
     dim(X(0), Y(0), X(kick.setback), Y(0), f(kick.setback), 'below');
   }
   if (cut) {

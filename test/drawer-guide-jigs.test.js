@@ -143,3 +143,12 @@ test('the print keeps a sheet step\u2019s heading with its first sheet, and part
   const box = html.slice(html.indexOf('Box joints up close'));
   assert.ok(box.includes('class="wide"'), 'joint drawings use the full width');
 });
+
+test('a step with parts and a drawing gives the drawing the large spot, with its instructions below', () => {
+  const html = guidePrintHtml(guide, new Map(), 'Unit', '', f);
+  const step = html.split('<section class="step').find(x => x.includes('Marking out a side'));
+  assert.ok(step?.startsWith(' with-drawing"'));
+  assert.ok(step.indexOf('Marking out a side') < step.indexOf('<h2>'));
+  assert.ok(step.indexOf('<table>') < step.indexOf('<ol>'), 'parts beside the drawing, instructions below');
+  assert.equal(step.split('<ol>').length, 2);
+});

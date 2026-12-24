@@ -104,9 +104,9 @@ export function drawerPacketHtml(input: {
           <h3>${esc(j.title ?? j.face.piece)}</h3>
           ${j.make ? `<p class="summary">${esc(j.make)}</p>` : ''}
           <table><thead><tr><th>Piece</th><th>Qty</th><th>Size</th><th>Cut on</th></tr></thead><tbody>${pieces.map(p => `<tr><td>${esc(p.name)}</td><td>${p.qty}</td><td>${esc(f(p.length))} × ${esc(f(p.width))} × ${esc(f(p.thickness))}</td><td>${p.cut === 'cnc' ? 'CNC' : 'Saw'}</td></tr>`).join('')}</tbody></table>
-          ${visual.panels.length ? `<div class="jig-panels">${visual.panels.map((p, i) => `<figure><img src="${svgUrl(p.svg)}" alt=""><figcaption><b>${i + 1}.</b> ${esc(p.caption)}</figcaption></figure>`).join('')}</div>` : ''}
           ${visual.notes.length ? `<ul>${visual.notes.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
         </div>
+        ${visual.panels.length ? `<div class="jig-panels n${visual.panels.length}">${visual.panels.map((p, i) => `<figure><img src="${svgUrl(p.svg)}" alt=""><figcaption><b>${i + 1}.</b> ${esc(p.caption)}</figcaption></figure>`).join('')}</div>` : ''}
       </div>`;
     }).join('')}
   </section>`;

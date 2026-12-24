@@ -934,24 +934,40 @@ export function guidePrintHtml(
       </div>
     </section>`;
     }
-    // Parts go under the picture so a long step still fits on one page; so do drawings, or full width when there are no parts.
+    // Parts go under the picture so a long step still fits on one page. When there's a drawing too, it gets the
+    // large spot, the picture and parts go beside it, and the instructions run full width below.
     const details = (step.details ?? []).map(d => `<figure class="detail"><img src="${svgDataUrl(d.svg)}" alt="${escapeHtml(d.alt)}"><figcaption>${escapeHtml(d.title)}</figcaption></figure>`).join('');
+    const text = `${step.instructions.length ? `<ol>${step.instructions.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ol>` : ''}
+        ${jigs}
+        ${notes}`;
+    const besideParts = parts !== '' && details !== '';
+    const picture = `${img ? `<img src="${img}" alt="Step ${i + 1} illustration">` : '<div class="noimg">No illustration</div>'}
+        ${legend ? `<p class="legend">${legend}</p>` : ''}`;
+    if (besideParts) {
+      return `
+    <section class="step with-drawing">
+      <div>${details}</div>
+      <div class="body figure">
+        <h2><span class="num">${i + 1}</span>${escapeHtml(step.title)}</h2>
+        <p class="summary">${escapeHtml(step.summary)}</p>
+        ${picture}
+        ${parts}
+      </div>
+      <div class="wide">${text}</div>
+    </section>`;
+    }
     return `
     <section class="step">
       <div class="figure">
-        ${img ? `<img src="${img}" alt="Step ${i + 1} illustration">` : '<div class="noimg">No illustration</div>'}
-        ${legend ? `<p class="legend">${legend}</p>` : ''}
-        ${parts ? details : ''}
+        ${picture}
         ${parts}
       </div>
       <div class="body">
         <h2><span class="num">${i + 1}</span>${escapeHtml(step.title)}</h2>
         <p class="summary">${escapeHtml(step.summary)}</p>
-        ${step.instructions.length ? `<ol>${step.instructions.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ol>` : ''}
-        ${jigs}
-        ${notes}
+        ${text}
       </div>
-      ${parts || !details ? '' : `<div class="wide">${details}</div>`}
+      ${details ? `<div class="wide">${details}</div>` : ''}
     </section>`;
   }).join('');
 
@@ -968,7 +984,7 @@ export function guidePrintHtml(
   .noimg { display: grid; place-items: center; color: #58716B; }
   .legend { margin: 4pt 0 0; color: #58716B; font-size: 8.5pt; }
   h2 { display: flex; align-items: center; gap: 8pt; margin: 0 0 4pt; font-size: 13pt; }
-  .num { display: inline-grid; width: 20pt; height: 20pt; place-items: center; border-radius: 50%; background: #125447; color: #fff; font-size: 10pt; }
+  .num { display: inline-grid; flex: none; width: 20pt; height: 20pt; place-items: center; border-radius: 50%; background: #125447; color: #fff; font-size: 10pt; }
   .summary { margin: 0 0 6pt; color: #58716B; }
   ol { margin: 0 0 6pt; padding-left: 16pt; }
   li { margin-bottom: 3pt; }
@@ -982,7 +998,8 @@ export function guidePrintHtml(
   .step.sheets { display: block; break-inside: auto; }
   .with-first { break-inside: avoid; }
   .wide { grid-column: 1 / -1; }
-  .figure .detail img { aspect-ratio: auto; }
+  .step.with-drawing { grid-template-columns: 62% 1fr; }
+  .with-drawing .detail { margin-top: 0; }
   .step.flows { break-inside: avoid; }
   .step.flows td br { display: none; }
   .step.flows .metric { margin-left: 6pt; }
@@ -1004,10 +1021,13 @@ export function guidePrintHtml(
   .packet h3 { margin: 8pt 0 4pt; font-size: 11pt; }
   .packet .jig { display: grid; grid-template-columns: 1.6in 1fr; gap: 10pt; padding: 6pt 0; break-inside: avoid; }
   .packet .jig > img { width: 100%; max-height: 1.2in; object-fit: contain; border: 0.75pt solid #C9DAD5; border-radius: 4pt; background: #fff; }
-  .packet .jig-panels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6pt; margin: 4pt 0; }
+  .packet .jig-panels { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8pt; }
+  .packet .jig-panels.n3 { grid-template-columns: repeat(3, 1fr); }
+  .packet .jig-panels.n1 { grid-template-columns: 1fr; }
+  .packet .jig-panels.n1 figure { display: grid; grid-template-columns: 1fr 1fr; gap: 8pt; align-items: center; }
   .packet .jig-panels figure { margin: 0; break-inside: avoid; }
   .packet .jig-panels img { width: 100%; border: 0.75pt solid #C9DAD5; border-radius: 4pt; background: #fff; }
-  .packet .jig-panels figcaption { font-size: 8pt; margin-top: 2pt; }
+  .packet .jig-panels figcaption { font-size: 9pt; margin-top: 2pt; }
   .packet .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6pt; margin: 0; }
   .packet .facts div { padding: 6pt; border: 0.75pt solid #C9DAD5; border-radius: 4pt; }
   .packet .facts dt { color: #58716B; font-size: 8pt; }
