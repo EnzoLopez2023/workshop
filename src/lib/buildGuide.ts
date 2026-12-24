@@ -311,17 +311,24 @@ export function sheetLayoutSvg(layout: SheetLayout, colors: Map<string, string>,
     const cy = p.y + p.width / 2;
     const rotate = portrait ? ` transform="rotate(-90 ${cx} ${cy})"` : '';
     const run = portrait ? p.width : p.length;
-    const nameSize = Math.min(short * 0.28, 2.6);
-    const dimSize = Math.min(short * 0.2, 1.9);
+    const size = `${formatDim(p.length)} × ${formatDim(p.width)}`;
+    // The largest type that fits: name over size where there's height for both, side by side on a narrow strip.
+    const fit = (text: string, height: number, most: number) => Math.min(height, most, (run * 0.94) / (text.length * 0.6));
+    const stacked = short >= 4.5;
+    const oneLine = `${p.partName}  ${size}`;
+    const lineSize = fit(oneLine, short * 0.44, 2.6);
+    const inline = !stacked && short >= 2 && lineSize >= 0.9;
+    const nameSize = stacked ? fit(p.partName, short * 0.36, 2.6) : inline ? lineSize : Math.min(short * 0.44, 2.6);
+    const dimSize = fit(size, short * 0.3, 1.9);
     const showName = short >= 2 && run >= 5;
-    const showDims = short >= 4.5 && run >= 10;
+    const showDims = stacked && run >= 10;
     const maxChars = Math.max(3, Math.floor(run / (nameSize * 0.6)));
-    const label = p.partName.length > maxChars ? `${p.partName.slice(0, maxChars - 1)}…` : p.partName;
+    const label = inline ? oneLine : p.partName.length > maxChars ? `${p.partName.slice(0, maxChars - 1)}…` : p.partName;
     const offset = showDims ? nameSize * 0.6 : 0;
     return `<g>
       <rect x="${p.x}" y="${p.y}" width="${p.length}" height="${p.width}" fill="${fill}" fill-opacity="0.85" stroke="#15332E" stroke-width="0.15"/>
       ${showName ? `<text x="${cx}" y="${cy - offset}" font-size="${nameSize.toFixed(2)}" font-family="${font}" font-weight="700" fill="#15332E" text-anchor="middle" dominant-baseline="middle"${rotate}>${escapeXml(label)}</text>` : ''}
-      ${showDims ? `<text x="${cx}" y="${cy + offset * 1.4}" font-size="${dimSize.toFixed(2)}" font-family="${font}" fill="#15332E" text-anchor="middle" dominant-baseline="middle"${rotate}>${escapeXml(`${formatDim(p.length)} × ${formatDim(p.width)}`)}</text>` : ''}
+      ${showDims ? `<text x="${cx}" y="${cy + offset * 1.4}" font-size="${dimSize.toFixed(2)}" font-family="${font}" fill="#15332E" text-anchor="middle" dominant-baseline="middle"${rotate}>${escapeXml(size)}</text>` : ''}
     </g>`;
   }).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.5 -0.5 ${L + 1} ${W + 1}" width="${(L + 1) * 10}" height="${(W + 1) * 10}">
@@ -865,16 +872,19 @@ function printSheetsStep(step: GuideStep, sheets: GuideSheets, index: number, fo
       <figure>
         <img src="${sheetLayoutDataUrl(layout, sheets.colors, formatDim)}" alt="Sheet ${i + 1} layout">
         <figcaption>Sheet ${i + 1} of ${total} · ${(100 - layout.wastePercent).toFixed(0)}% used</figcaption>
-      </figure>`).join('');
+      </figure>`);
   return `
     <section class="step sheets">
-      <div class="body">
+      <div class="body sheet-grid">
+        <div class="with-first">
         <h2><span class="num">${index + 1}</span>${escapeHtml(step.title)}</h2>
         <p class="summary">${escapeHtml(step.summary)}</p>
         <ol>${step.instructions.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ol>
         ${step.cautions.map(c => `<p class="note caution">⚠ ${escapeHtml(c)}</p>`).join('')}
         ${step.tips.map(t => `<p class="note">Tip: ${escapeHtml(t)}</p>`).join('')}
-        <div class="sheet-grid">${figures}</div>
+        ${figures[0] ?? ''}
+        </div>
+        ${figures.slice(1).join('')}
       </div>
     </section>`;
 }
@@ -900,7 +910,7 @@ export function guidePrintHtml(
     if (step.sheets) return printSheetsStep(step, step.sheets, i, formatDim);
     const img = images.get(step.id);
     const legend = step.id === 'dados' ? 'Dados to cut are marked in red.'
-      : step.highlightSwatch === 'groove' ? `${step.highlightCaption ?? 'Cuts'} are marked in red.`
+      : step.highlightSwatch === 'groove' ? `In red: ${escapeHtml((step.highlightCaption ?? 'the cuts').charAt(0).toLowerCase() + (step.highlightCaption ?? 'the cuts').slice(1))}.`
       : step.scene && step.scene.highlight.length > 0 && step.id !== 'cut' ? (step.highlightCaption ? `In blue: ${escapeHtml(step.highlightCaption.charAt(0).toLowerCase() + step.highlightCaption.slice(1))}.` : 'Parts added in this step are shown in blue.') : '';
     const parts = step.parts.length === 0 ? '' : `
       <table><thead><tr><th>Part</th><th>Qty</th><th>Size</th></tr></thead><tbody>
@@ -924,21 +934,24 @@ export function guidePrintHtml(
       </div>
     </section>`;
     }
+    // Parts go under the picture so a long step still fits on one page; so do drawings, or full width when there are no parts.
+    const details = (step.details ?? []).map(d => `<figure class="detail"><img src="${svgDataUrl(d.svg)}" alt="${escapeHtml(d.alt)}"><figcaption>${escapeHtml(d.title)}</figcaption></figure>`).join('');
     return `
     <section class="step">
       <div class="figure">
         ${img ? `<img src="${img}" alt="Step ${i + 1} illustration">` : '<div class="noimg">No illustration</div>'}
         ${legend ? `<p class="legend">${legend}</p>` : ''}
+        ${parts ? details : ''}
+        ${parts}
       </div>
       <div class="body">
         <h2><span class="num">${i + 1}</span>${escapeHtml(step.title)}</h2>
         <p class="summary">${escapeHtml(step.summary)}</p>
         ${step.instructions.length ? `<ol>${step.instructions.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ol>` : ''}
         ${jigs}
-        ${parts}
         ${notes}
-        ${(step.details ?? []).map(d => `<figure class="detail"><img src="${svgDataUrl(d.svg)}" alt="${escapeHtml(d.alt)}"><figcaption>${escapeHtml(d.title)}</figcaption></figure>`).join('')}
       </div>
+      ${parts || !details ? '' : `<div class="wide">${details}</div>`}
     </section>`;
   }).join('');
 
@@ -964,16 +977,21 @@ export function guidePrintHtml(
   th { color: #58716B; font-size: 8pt; }
   .size { white-space: nowrap; }
   .metric { color: #58716B; font-size: 8pt; }
-  .step.sheets { grid-template-columns: 1fr; }
-  .step.flows { break-inside: auto; }
-  .step.flows tr { break-inside: avoid; }
+  tr, li, .note, .jigs-needed { break-inside: avoid; }
+  h2, h3, thead { break-after: avoid; }
+  .step.sheets { display: block; break-inside: auto; }
+  .with-first { break-inside: avoid; }
+  .wide { grid-column: 1 / -1; }
+  .figure .detail img { aspect-ratio: auto; }
+  .step.flows { break-inside: avoid; }
+  .step.flows td br { display: none; }
+  .step.flows .metric { margin-left: 6pt; }
   .jigs-needed { margin: 4pt 0 6pt; padding: 4pt 6pt; border-left: 2.5pt solid #125447; background: #F4F8F6; font-size: 9pt; }
   .detail-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8pt; margin-top: 6pt; }
   .detail-grid .detail { margin: 0; }
   .detail-grid .detail img { height: 1.3in; object-fit: contain; }
-  .sheet-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8pt; margin-top: 6pt; }
-  .sheet-grid figure { margin: 0; break-inside: avoid; }
-  .sheet-grid img { width: 100%; border: 0.75pt solid #C9DAD5; border-radius: 4pt; }
+  .sheet-grid figure { margin: 6pt 0 0; break-inside: avoid; }
+  .sheet-grid img { display: block; width: 100%; border: 0.75pt solid #C9DAD5; border-radius: 4pt; }
   .sheet-grid figcaption { color: #58716B; font-size: 8.5pt; }
   .note { margin: 4pt 0 0; padding: 4pt 6pt; border-radius: 4pt; background: #EEF4F2; font-size: 9pt; }
   .caution { background: #FBF0DC; }
@@ -981,6 +999,7 @@ export function guidePrintHtml(
   .detail img { width: 100%; border: 0.75pt solid #C9DAD5; border-radius: 4pt; background: #fff; }
   .detail figcaption { color: #58716B; font-size: 8.5pt; }
   .packet { padding: 10pt 0; border-bottom: 0.75pt solid #C9DAD5; }
+  .packet.keep { break-inside: avoid; }
   .packet h2 { margin: 0 0 6pt; }
   .packet h3 { margin: 8pt 0 4pt; font-size: 11pt; }
   .packet .jig { display: grid; grid-template-columns: 1.6in 1fr; gap: 10pt; padding: 6pt 0; break-inside: avoid; }

@@ -4,7 +4,7 @@ import { buildDrawerPlan, DEFAULT_PULL, sheetParts } from '../src/lib/drawerUnit
 import { drawerFeatureSummary, drawerJigs, drawerPartFaces, jigCuts } from '../src/lib/drawerExport.ts';
 import { drawerGuideSteps } from '../src/lib/drawerGuide.ts';
 import { drawerPacketHtml } from '../src/lib/buildPacket.ts';
-import { extraSheetsFor, guidePrintHtml, planPartSheets, planSheetsByThickness } from '../src/lib/buildGuide.ts';
+import { extraSheetsFor, guidePrintHtml, planPartSheets, planSheetsByThickness, sheetLayoutSvg } from '../src/lib/buildGuide.ts';
 import { cuttingOrder } from '../src/lib/cuttingOrder.ts';
 import { formatLength } from '../src/lib/shelving.ts';
 
@@ -118,4 +118,28 @@ test('extra parts use real offcuts before new sheets', () => {
   assert.equal(extraSheetsFor(sheets, [part(5, 17, 18)], 0.75, 'in'), 0, 'turned to fit');
   assert.equal(extraSheetsFor(sheets, [part(6, 17, 18)], 0.75, 'in'), 1);
   assert.equal(extraSheetsFor(sheets, [part(1, 20, 20)], 0.75, 'in'), 1);
+});
+
+test('every part on a sheet drawing shows its name and size, in type that prints readably', () => {
+  for (const { sheets } of planSheetsByThickness(sheetParts(plan.parts), 'in')) {
+    for (const layout of sheets.layouts) {
+      const svg = sheetLayoutSvg(layout, sheets.colors, f);
+      for (const p of layout.placed) {
+        assert.ok(svg.includes(p.partName), p.partName);
+        assert.ok(svg.includes(`${f(p.length)} × ${f(p.width)}`.replaceAll('"', '&quot;')), `${p.partName} size`);
+      }
+      // A sheet prints 7.5" (540 pt) wide.
+      const smallest = Math.min(...[...svg.matchAll(/font-size="([\d.]+)"/g)].map(m => Number(m[1])));
+      assert.ok(smallest * 540 / 97 >= 6, `${(smallest * 540 / 97).toFixed(1)} pt`);
+    }
+  }
+});
+
+test('the print keeps a sheet step\u2019s heading with its first sheet, and parts under the picture', () => {
+  const html = guidePrintHtml(guide, new Map(), 'Unit', '', f);
+  const sheet = html.slice(html.indexOf('class="with-first"'));
+  assert.ok(sheet.indexOf('Sheet 1 of 4') < sheet.indexOf('Sheet 2 of 4'));
+  assert.match(sheet, /^class="with-first">[\s\S]*?<h2>[\s\S]*?Sheet 1 of 4[\s\S]*?<\/figure>\s*<\/div>\s*<figure>/);
+  const box = html.slice(html.indexOf('Box joints up close'));
+  assert.ok(box.includes('class="wide"'), 'joint drawings use the full width');
 });

@@ -79,7 +79,7 @@ export function drawerPacketHtml(input: {
   </section>`;
 
   const hw = `
-  <section class="packet">
+  <section class="packet keep">
     <h2>Hardware${cost ? ' and cost' : ''}</h2>
     <table><thead><tr><th>Item</th><th>Buy</th><th>Notes</th></tr></thead><tbody>
       ${hardware.map(h => `<tr><td>${esc(h.name)}</td><td>${esc(quantity(h.qty, h.unit))}</td><td>${esc(h.note ?? '')}</td></tr>`).join('')}
