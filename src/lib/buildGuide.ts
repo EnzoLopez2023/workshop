@@ -33,6 +33,8 @@ export interface GuidePart {
   size: string;
   /** The same size in millimetres, when `size` is in inches. */
   metric?: string;
+  /** A short remark under the name, e.g. how a jig piece is cut and which step uses it. */
+  note?: string;
 }
 
 // ── Metric alongside inches ───────────────────────────────────────────────────
@@ -110,7 +112,9 @@ export interface GuideStep {
   tips: string[];
   /** Safety or accuracy notes that matter more than tips. */
   cautions: string[];
-  /** 3D illustration, or null for steps illustrated another way (the sheet layout). */
+  /** Shop jigs to have at hand for this step, by name. */
+  jigs?: string[];
+  /** 3D illustration, or null for steps illustrated another way (sheet layouts, jig drawings). */
   scene: GuideScene | null;
   sheets?: GuideSheets;
   /** Caption for the blue parts, when "Added in this step" isn't right (e.g. "Parts to machine"). */
@@ -887,15 +891,29 @@ export function guidePrintHtml(
     const img = images.get(step.id);
     const legend = step.id === 'dados' ? 'Dados to cut are marked in red.'
       : step.highlightSwatch === 'groove' ? `${step.highlightCaption ?? 'Cuts'} are marked in red.`
-      : step.scene && step.scene.highlight.length > 0 && step.id !== 'cut' ? 'Parts added in this step are shown in blue.' : '';
+      : step.scene && step.scene.highlight.length > 0 && step.id !== 'cut' ? (step.highlightCaption ? `In blue: ${escapeHtml(step.highlightCaption.charAt(0).toLowerCase() + step.highlightCaption.slice(1))}.` : 'Parts added in this step are shown in blue.') : '';
     const parts = step.parts.length === 0 ? '' : `
       <table><thead><tr><th>Part</th><th>Qty</th><th>Size</th></tr></thead><tbody>
-        ${step.parts.map(p => `<tr><td>${escapeHtml(p.name)}</td><td>${p.qty}</td><td>${escapeHtml(p.size)}${p.metric ? `<br><span class="metric">${escapeHtml(p.metric)}</span>` : ''}</td></tr>`).join('')}
+        ${step.parts.map(p => `<tr><td>${escapeHtml(p.name)}${p.note ? `<br><span class="metric">${escapeHtml(p.note)}</span>` : ''}</td><td>${p.qty}</td><td>${escapeHtml(p.size).split(' × ').map(x => `<span class="size">${x}</span>`).join(' × ')}${p.metric ? `<br><span class="metric">${escapeHtml(p.metric)}</span>` : ''}</td></tr>`).join('')}
       </tbody></table>`;
     const notes = [
       ...step.cautions.map(c => `<p class="note caution">⚠ ${escapeHtml(c)}</p>`),
       ...step.tips.map(t => `<p class="note">Tip: ${escapeHtml(t)}</p>`),
     ].join('');
+    const jigs = step.jigs?.length ? `<p class="jigs-needed"><b>Jigs for this step:</b> ${escapeHtml(step.jigs.join(', '))}</p>` : '';
+    if (!step.scene) {
+      // No 3D picture: the full width for the table. A packet draws the jigs in its own section already.
+      return `
+    <section class="step sheets flows">
+      <div class="body">
+        <h2><span class="num">${i + 1}</span>${escapeHtml(step.title)}</h2>
+        <p class="summary">${escapeHtml(step.summary)}</p>
+        ${step.instructions.length ? `<ol>${step.instructions.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ol>` : ''}
+        ${jigs}${parts}${notes}
+        ${extraHtml ? '' : `<div class="detail-grid">${(step.details ?? []).map(d => `<figure class="detail"><img src="${svgDataUrl(d.svg)}" alt="${escapeHtml(d.alt)}"><figcaption>${escapeHtml(d.title)}</figcaption></figure>`).join('')}</div>`}
+      </div>
+    </section>`;
+    }
     return `
     <section class="step">
       <div class="figure">
@@ -906,6 +924,7 @@ export function guidePrintHtml(
         <h2><span class="num">${i + 1}</span>${escapeHtml(step.title)}</h2>
         <p class="summary">${escapeHtml(step.summary)}</p>
         ${step.instructions.length ? `<ol>${step.instructions.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ol>` : ''}
+        ${jigs}
         ${parts}
         ${notes}
         ${(step.details ?? []).map(d => `<figure class="detail"><img src="${svgDataUrl(d.svg)}" alt="${escapeHtml(d.alt)}"><figcaption>${escapeHtml(d.title)}</figcaption></figure>`).join('')}
@@ -933,8 +952,15 @@ export function guidePrintHtml(
   table { width: 100%; margin: 4pt 0 6pt; border-collapse: collapse; font-size: 9pt; }
   th, td { padding: 3pt 5pt; border-bottom: 0.5pt solid #C9DAD5; text-align: left; }
   th { color: #58716B; font-size: 8pt; }
+  .size { white-space: nowrap; }
   .metric { color: #58716B; font-size: 8pt; }
   .step.sheets { grid-template-columns: 1fr; }
+  .step.flows { break-inside: auto; }
+  .step.flows tr { break-inside: avoid; }
+  .jigs-needed { margin: 4pt 0 6pt; padding: 4pt 6pt; border-left: 2.5pt solid #125447; background: #F4F8F6; font-size: 9pt; }
+  .detail-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8pt; margin-top: 6pt; }
+  .detail-grid .detail { margin: 0; }
+  .detail-grid .detail img { height: 1.3in; object-fit: contain; }
   .sheet-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8pt; margin-top: 6pt; }
   .sheet-grid figure { margin: 0; break-inside: avoid; }
   .sheet-grid img { width: 100%; border: 0.75pt solid #C9DAD5; border-radius: 4pt; }

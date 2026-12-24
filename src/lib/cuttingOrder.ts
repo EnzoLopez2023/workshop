@@ -41,7 +41,9 @@ export function stripsNeeded(lengths: number[], stripLength: number, kerf: numbe
   return strips.length;
 }
 
-export function cuttingOrder(parts: ShelfPart[], stripLength = 96, kerf = 1 / 8): ThicknessOrder[] {
+export function cuttingOrder(allParts: ShelfPart[], stripLength = 96, kerf = 1 / 8): ThicknessOrder[] {
+  // A part wider than the sheet (half its length) can't be ripped at its width: turn it and rip the other way.
+  const parts = allParts.map(p => (p.width > stripLength / 2 + 1e-6 && p.length <= stripLength / 2 + 1e-6 ? { ...p, length: p.width, width: p.length } : p));
   const thicknesses: number[] = [];
   for (const p of parts) if (!thicknesses.some(t => same(t, p.thickness))) thicknesses.push(p.thickness);
   return thicknesses.sort((a, b) => b - a).map(thickness => {

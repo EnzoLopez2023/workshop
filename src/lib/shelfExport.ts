@@ -291,6 +291,17 @@ export function partSvg(face: PartFace, units: LengthUnit): string {
 }
 
 /**
+ * The same drawing for reading, not cutting: a pale part with dark edges, so guide lines and
+ * holes show on paper. Cut files keep Shaper's colours (partSvg).
+ */
+export function partPicture(face: PartFace, units: LengthUnit): string {
+  const line = Math.max(face.length, face.width) / 250 * (units === 'mm' ? MM_PER_INCH : 1);
+  return partSvg(face, units)
+    .replaceAll('fill="#000000" stroke="none"', `fill="#EADFC8" stroke="#4A4032" stroke-width="${line.toFixed(3)}"`)
+    .replaceAll(/stroke="#0000FF" stroke-width="[^"]+"/g, `stroke="#0000FF" stroke-width="${(line * 2).toFixed(3)}"`);
+}
+
+/**
  * Placement of a sheet piece in the sheet's top-down frame (the same frame as the
  * on-screen sheet layout). A turned piece is rotated 90° — never mirrored.
  */

@@ -6915,6 +6915,24 @@ tbody td {
   font-size: 0.82rem;
 }
 
+.shelf-guide-jigs {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid currentColor;
+  font-size: 0.875rem;
+}
+
+.shelf-guide-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0.75rem;
+}
+
+.shelf-guide-detail-grid .shelf-guide-detail img {
+  height: 140px;
+  object-fit: contain;
+}
+
 .shelf-guide-step.is-sheets {
   grid-template-columns: 1fr;
 }

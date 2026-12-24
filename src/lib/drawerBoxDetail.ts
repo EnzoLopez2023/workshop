@@ -64,7 +64,7 @@ export interface BoxDetail {
 /** The box most drawers share (ties go to the top one), since that's the one most worth showing. */
 export function detailDrawer(plan: Pick<DrawerPlan, 'drawers'>): { drawer: DrawerLayout; sameAs: string[] } | null {
   const boxed = boxedDrawers(plan);
-  const key = (d: DrawerLayout) => [d.box.width, d.box.height, d.box.depth, d.boxNotchDepth].map(v => v.toFixed(3)).join('|');
+  const key = (d: DrawerLayout) => [d.box.width, d.box.height, d.box.depth, d.boxNotchDepth].map(v => Math.round(v * 1000 + 0.137)).join('|'); // nudged off the half, so rounding noise can't split equal boxes
   const groups = new Map<string, DrawerLayout[]>();
   for (const d of boxed) groups.set(key(d), [...(groups.get(key(d)) ?? []), d]);
   let best: DrawerLayout[] | null = null;

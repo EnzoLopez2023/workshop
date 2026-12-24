@@ -449,7 +449,7 @@ export function drawerJigs(plan: DrawerPlan, config: DrawerConfig, f: (inches: n
   const jigs: DrawerJig[] = [];
   const pull = config.pull.enabled ? config.pull : null;
   const frontPart = plan.parts.find(p => p.name.startsWith('Drawer front'));
-  const fence = (length: number, width: number) => `Glue a ${f(3 / 4)} × ${f(3 / 4)} fence under the plate on the fence line, one piece each side of the notch (about ${f(Math.max((length - width) / 2 - 0.5, 1))} long each).`;
+  const fence = (length: number, width: number) => `Glue a ${f(3 / 4)} × ${f(3 / 4)} fence under the plate on the fence line, one piece each side of the notch (${f(Math.max(Math.floor(((length - width) / 2 - 0.5) * 8) / 8, 1))} long each).`;
 
   // One template per front width (columns can differ).
   const widths: { width: number; length: number; columns: number[] }[] = [];
@@ -472,6 +472,7 @@ export function drawerJigs(plan: DrawerPlan, config: DrawerConfig, f: (inches: n
     jigs.push({
       face,
       stage: 'layout',
+      make: `1 from ${f(JIG_STOCK)} MDF or plywood, plus two ${f(3 / 4)} × ${f(3 / 4)} fence strips`,
       steps: [
         `Cut it from ${f(JIG_STOCK)} MDF or plywood. ${fence(face.length, across)}`,
         flush
@@ -497,6 +498,7 @@ export function drawerJigs(plan: DrawerPlan, config: DrawerConfig, f: (inches: n
       jigs.push({
         face,
         stage: 'layout',
+        make: `1 from ${f(JIG_STOCK)} MDF or plywood, plus two ${f(3 / 4)} × ${f(3 / 4)} fence strips`,
         steps: [
           `${fence(face.length, spec.width)} Use it the same way on the box front’s inside face, before the box is glued up.`,
         ],
@@ -527,6 +529,7 @@ export function drawerJigs(plan: DrawerPlan, config: DrawerConfig, f: (inches: n
         orientation: 'The end at the left stands on the bottom panel; each notch’s lower edge is a slide’s bottom edge.',
       },
       stage: 'slides',
+      make: `1 from ${f(JIG_STOCK)} plywood. Optional: the slide spacer blocks do the same job without marking`,
       steps: [
         `Stand it on the bottom panel inside the case, against the front edge of ${plan.columns.length > 1 ? 'a side or partition' : 'a side'}, and tick it at the bottom of each notch (${stick.marks.map(m => f(m)).join(', ')} up from the bottom panel).`,
         plan.columns.length > 1 ? 'Mark both faces of every opening in that column with the same stick, so the slides match exactly.' : 'Do the other side with the same stick, so both sides match exactly.',
@@ -541,6 +544,7 @@ export function drawerJigs(plan: DrawerPlan, config: DrawerConfig, f: (inches: n
         material: 'plywood', rightHanded: true, features: [], orientation: `Cut four from ${f(config.gap)} stock (hardboard or a thin offcut).`,
       },
       stage: 'fronts',
+      make: `4 from ${f(config.gap)} hardboard, plus 2 shims ${f(config.gap / 2)} thick`,
       steps: [
         `Four ${f(config.gap)} spacers set the gap between fronts; two ${f(config.gap / 2)} shims (half as thick) set the bottom reveal.`,
       ],
@@ -597,6 +601,70 @@ export function drawerJigs(plan: DrawerPlan, config: DrawerConfig, f: (inches: n
     .sort((a, b2) => order.indexOf(a.stage) - order.indexOf(b2.stage));
 }
 
+// ── What to cut for the jigs ─────────────────────────────────────────────────
+
+/** How each jig is cut, how many of each piece, and the guide steps that use it (by the jig's id). */
+const JIG_INFO: { id: string; cut: 'cnc' | 'saw'; each: number; usedIn: string[]; optional?: boolean }[] = [
+  { id: 'setup-gauge', cut: 'cnc', each: 1, usedIn: ['case-joinery', 'joinery'] },
+  { id: 'pull-template', cut: 'cnc', each: 1, usedIn: ['pulls'] },
+  { id: 'box-template', cut: 'cnc', each: 1, usedIn: ['pulls'] },
+  { id: 'screw-template', cut: 'cnc', each: 1, usedIn: ['front-screws'] },
+  { id: 'tnut-template', cut: 'cnc', each: 1, usedIn: ['tnuts'] },
+  { id: 'slot-strip', cut: 'cnc', each: 1, usedIn: ['inserts'] },
+  { id: 'clamping-square', cut: 'cnc', each: 4, usedIn: ['case-side', 'case-close'] },
+  { id: 'partition-spacer', cut: 'saw', each: 2, usedIn: ['case-inside'] },
+  { id: 'slide-spacer', cut: 'saw', each: 2, usedIn: ['slides'] },
+  { id: 'slide-front-stop', cut: 'saw', each: 1, usedIn: ['slides'] },
+  { id: 'story-stick', cut: 'cnc', each: 1, usedIn: ['slides'], optional: true },
+  { id: 'squaring-frame', cut: 'cnc', each: 1, usedIn: ['box-close', 'boxes'] },
+  { id: 'box-slide-block', cut: 'saw', each: 1, usedIn: ['drawers'] },
+  { id: 'pull-jig', cut: 'cnc', each: 1, usedIn: ['front-details'] },
+  { id: 'gap-spacer', cut: 'saw', each: 4, usedIn: ['fronts'] },
+  { id: 'reveal-gauge', cut: 'cnc', each: 2, usedIn: ['fronts'] },
+  { id: 'hinge-cup-jig', cut: 'cnc', each: 1, usedIn: ['doors'] },
+];
+
+export interface JigPiece {
+  name: string;
+  qty: number;
+  length: number;
+  width: number;
+  thickness: number;
+  /** 'cnc' has a shape or holes to cut from its file; 'saw' is a plain rectangle. */
+  cut: 'cnc' | 'saw';
+  /** Guide step ids. */
+  usedIn: string[];
+  optional: boolean;
+}
+
+export interface JigCuts { jig: DrawerJig; name: string; usedIn: string[]; pieces: JigPiece[] }
+
+/** Every piece to cut for the shop jigs: the jigs themselves, their fence strips and the shims. */
+export function jigCuts(jigs: DrawerJig[], plan: DrawerPlan, config: DrawerConfig): JigCuts[] {
+  return jigs.flatMap(jig => {
+    const info = JIG_INFO.find(x => jig.face.id.startsWith(x.id));
+    if (!info) return [];
+    const piece = (name: string, qty: number, length: number, width: number, thickness: number, cut: 'cnc' | 'saw' = 'saw'): JigPiece =>
+      ({ name, qty, length, width, thickness, cut, usedIn: info.usedIn, optional: !!info.optional });
+    const each = info.id === 'slide-front-stop' && plan.frontInset > 0 ? 2 : info.each;
+    const pieces: JigPiece[] = [];
+    for (const face of [jig.face, ...(jig.extraFaces ?? [])]) {
+      // Blocks of one size are one line: the spacer above each slide is usually the same.
+      const label = info.id === 'slide-spacer' ? `${jig.title!.replace('blocks', 'block')} (${face === jig.face ? 'bottom' : 'upper'})` : face.piece;
+      const found = pieces.find(p => p.name === label && Math.abs(p.length - face.length) < 1e-6 && Math.abs(p.width - face.width) < 1e-6);
+      if (found) found.qty += each; else pieces.push(piece(label, each, face.length, face.width, face.thickness, info.cut));
+      if (info.id === 'screw-template') pieces.push(piece(`${face.piece}: fence`, 1, face.length, 3 / 4, 3 / 4));
+      if (info.id === 'pull-template' || info.id === 'box-template') {
+        const xs = face.outline?.map(([u]) => u).filter(u => u > 1e-6 && u < face.length - 1e-6) ?? [];
+        const clear = xs.length ? Math.min(...xs) : face.length / 2;
+        pieces.push(piece(`${face.piece}: fence`, 2, Math.max(Math.floor((clear - 0.5) * 8) / 8, 1), 3 / 4, 3 / 4));
+      }
+    }
+    if (info.id === 'gap-spacer') pieces.push(piece('Bottom reveal shim', 2, 3, 1, config.gap / 2));
+    return [{ jig, name: jig.title ?? jig.face.piece, usedIn: info.usedIn, pieces }];
+  });
+}
+
 // ── More shop jigs, each sized from the design ───────────────────────────────
 
 const rect = (length: number, width: number): [number, number][] => [[0, 0], [length, 0], [length, width], [0, width]];
@@ -611,6 +679,9 @@ function buildJigs(plan: DrawerPlan, config: DrawerConfig, f: (inches: number) =
   const jigs: DrawerJig[] = [];
   const T = config.thickness;
   const b = config.boxThickness;
+  const count = boxedDrawers(plan).length;
+  /** "drawer 1, drawer 2", or just "every drawer". */
+  const who = (drawers: string[]) => (drawers.length === count && count > 1 ? 'every drawer' : drawers.join(', '));
   const columnName = (c: number) => (plan.columns.length > 1 ? `column ${c + 1} ` : '');
 
   // 1 ── Slide spacer blocks: stacked from the bottom panel, each slide rests on the block below it.
@@ -630,17 +701,21 @@ function buildJigs(plan: DrawerPlan, config: DrawerConfig, f: (inches: number) =
     if (!faces.length) continue;
     jigs.push({
       title: `Slide spacer blocks${plan.columns.length > 1 ? ` — column ${column.index + 1}` : ''}`, face: faces[0], extraFaces: faces.slice(1), stage: 'slides',
-      make: `${faces.length} blocks from ${f(T)} offcuts, two of each (one per side of the opening)`,
+      make: `${faces.length} blocks from ${f(T)} offcuts, two of each (one under each end of the slide)`,
       steps: [
-        `Stand the first block on the bottom panel against the ${plan.columns.length > 1 ? 'side or partition' : 'side'}, rest the bottom drawer’s slide on it, and screw it on.`,
-        'Then stand the next block on top of that slide, rest the next slide on it, and so on up the opening — no measuring.',
+        `Stand the first block on the bottom panel against the ${plan.columns.length > 1 ? 'side or partition' : 'side'}, one near the front and its twin near the back. Rest the bottom drawer’s slide on the pair and screw it on.`,
+        'Then stand the next pair on top of that slide, rest the next slide on them, and so on up. Do one face of the opening, then the other — no measuring.',
         `Blocks for ${column.drawers.map(i => plan.drawers[i]).filter(d => !d.open).map(d => d.label.toLowerCase()).reverse().join(', ')}, bottom to top: ${faces.map(x => f(x.width)).join(', ')}.`,
       ],
     });
     if (plan.columns.length > 1 && plan.columns.slice(column.index + 1).every(c => c.drawers.length === column.drawers.length)) {
       // Later columns with the same blocks would only repeat this set.
       const same = plan.columns.slice(column.index + 1).every(c => c.drawers.every((i, n) => Math.abs(plan.drawers[i].slideMark - plan.drawers[column.drawers[n]].slideMark) < 1e-6));
-      if (same) { jigs[jigs.length - 1].make += ' — the same set does every column'; break; }
+      if (same) {
+        jigs[jigs.length - 1].make += ' — the same set does every column';
+        if (column.index === 0) jigs[jigs.length - 1].title = 'Slide spacer blocks';
+        break;
+      }
     }
   }
 
@@ -677,7 +752,7 @@ function buildJigs(plan: DrawerPlan, config: DrawerConfig, f: (inches: number) =
     if (g) g.drawers.push(d.label.toLowerCase()); else offsets.push({ offset, drawers: [d.label.toLowerCase()] });
   }
   const offsetFaces = offsets.map((g, i) => jigFace(`box-slide-block-${i + 1}`, offsets.length === 1 ? 'Box slide block' : `Box slide block ${f(g.offset)}`, 6, g.offset, T, {
-    orientation: `${f(g.offset)} tall, for ${g.drawers.join(', ')}.`,
+    orientation: `${f(g.offset)} tall, for ${who(g.drawers)}.`,
   }));
   jigs.push({
     title: 'Box slide blocks', face: offsetFaces[0], extraFaces: offsetFaces.slice(1), stage: 'boxes',
@@ -685,7 +760,7 @@ function buildJigs(plan: DrawerPlan, config: DrawerConfig, f: (inches: number) =
     steps: [
       'Stand the box on its bottom edge on a flat bench, lay the block on the bench against the box side, and rest the drawer member on the block.',
       'Slide the member forward until it’s flush with the box front, then screw it on through the horizontal slots first.',
-      ...offsets.map(g => `${f(g.offset)} block: ${g.drawers.join(', ')}.`),
+      ...offsets.map(g => `${f(g.offset)} block: ${who(g.drawers)}.`),
     ],
   });
 
@@ -707,7 +782,7 @@ function buildJigs(plan: DrawerPlan, config: DrawerConfig, f: (inches: number) =
     return jigFace(`squaring-frame-${i + 1}`, insides.length === 1 ? 'Box squaring frame' : `Box squaring frame ${f(L)} × ${f(Wd)}`, L, Wd, T, {
       outline,
       features: L > 2 * band + 1 && Wd > 2 * band + 1 ? [{ kind: 'cutout', label: 'Centre (saves material and weight)', points: hole }] : [],
-      orientation: `${f(L)} × ${f(Wd)} — the inside of ${g.drawers.join(', ')}, less ${f(1 / 32)} so it lifts out.`,
+      orientation: `${f(L)} × ${f(Wd)} — the inside of ${who(g.drawers)}, less ${f(1 / 32)} so it lifts out.`,
     });
   });
   jigs.push({
@@ -874,21 +949,23 @@ function buildJigs(plan: DrawerPlan, config: DrawerConfig, f: (inches: number) =
     // Stay below the box-front notch: a wide pull's notch reaches nearly to the ends.
     const high = Math.min(g.height - 1, g.height - g.notch - 0.5);
     const rows = high - low >= 1.25 ? [low, high] : [(low + Math.max(high, low)) / 2];
-    const us = [1.25, g.length - 1.25];
+    // One row leaves only two holes, so a second pair goes a third of the way in: always four screws.
+    const third = Math.round(g.length / 3 * 4) / 4;
+    const us = rows.length === 1 && g.length >= 9 ? [1.25, third, g.length - third, g.length - 1.25] : [1.25, g.length - 1.25];
     return jigFace(`screw-template-${i + 1}`, fronts.length === 1 ? 'Front screw template' : `Front screw template ${f(g.length)} × ${f(g.height)}`, g.length, g.height, JIG_STOCK, {
       features: [
         ...us.flatMap(u => rows.map((v, k) => ({ kind: 'hole' as const, label: `Screw hole ${k + 1}`, u, v, radius: holeRadius, depth: JIG_STOCK }))),
         { kind: 'guide', label: 'Fence: the box front’s top edge', points: [[0, g.height], [g.length, g.height]] },
       ],
-      orientation: `For ${g.drawers.join(', ')}. Glue a fence along the top (blue) edge.`,
+      orientation: `For ${who(g.drawers)}. Glue a fence along the top (blue) edge.`,
     });
   });
   jigs.push({
     title: 'Front screw template', face: screwFaces[0], extraFaces: screwFaces.slice(1), stage: 'fronts',
     make: `${screwFaces.length === 1 ? 'One template' : `${screwFaces.length} templates`} from ${f(JIG_STOCK)} plywood, each with a fence along the top edge`,
     steps: [
-      'Hook the fence over the box front’s top edge from inside, ends flush with the box front’s ends, and drill the holes through the box front.',
-      `The ${f(holeRadius * 2)} holes are oversize, so each front can shift a little before you snug the screws. They’re near the ends, well clear of the pull.`,
+      'Do this before the box is glued up: the template is as long as the loose box front. Hook its fence over the top edge on the inside face, ends flush, and drill the holes through.',
+      `The ${f(holeRadius * 2)} holes are oversize, so each front can shift a little before you snug the screws. They’re below the notch, well clear of the pull.`,
     ],
   });
 
@@ -1041,6 +1118,6 @@ export function drawerFeatureSummary(face: PartFace): string {
   const bits = [...counts].map(([word, n]) => `${n} ${word}${n === 1 ? '' : 's'}`);
   if (face.outline && face.part.startsWith('Marker rib')) bits.unshift('notches for markers');
   else if (face.outline && /divider/.test(face.part)) bits.unshift('lap slots');
-  else if (face.outline) bits.unshift('finger-pull notch');
+  else if (face.outline) bits.unshift(/side/i.test(face.piece) && !/^Box/.test(face.piece) ? 'toe-kick notch' : 'finger-pull notch');
   return bits.length ? bits.join(', ') : 'Outline only';
 }

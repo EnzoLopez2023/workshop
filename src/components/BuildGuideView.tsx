@@ -145,7 +145,14 @@ export default function BuildGuideView({ guide, width, height, depth, wallMounte
               </li>
             );
           }
-          const scene = step.scene!;
+          if (!step.scene) {
+            return (
+              <li key={step.id} className={`shelf-guide-step is-sheets${done.has(step.id) ? ' is-done' : ''}`}>
+                <GuideStepBody step={step} index={index} done={progress ? done.has(step.id) : undefined} onDone={on => toggle(step.id, on)} />
+              </li>
+            );
+          }
+          const scene = step.scene;
           return (
             <li key={step.id} className={`shelf-guide-step${done.has(step.id) ? ' is-done' : ''}`}>
               <figure className="shelf-guide-figure">
@@ -197,6 +204,10 @@ function GuideStepBody({ step, index, done, onDone }: { step: GuideStep; index: 
         </ol>
       )}
 
+      {step.jigs && step.jigs.length > 0 && (
+        <p className="shelf-guide-jigs"><strong>Jigs for this step:</strong> {step.jigs.join(', ')}</p>
+      )}
+
       {step.parts.length > 0 && (
         <table className="shelf-guide-parts">
           <caption className="sr-only">Parts for step {index + 1}</caption>
@@ -205,18 +216,22 @@ function GuideStepBody({ step, index, done, onDone }: { step: GuideStep; index: 
           </thead>
           <tbody>
             {step.parts.map(p => (
-              <tr key={p.name}><th scope="row">{p.name}</th><td>{p.qty}</td><td>{p.size}{p.metric && <span className="shelf-guide-metric">{p.metric}</span>}</td></tr>
+              <tr key={`${p.name} ${p.size}`}><th scope="row">{p.name}{p.note && <span className="shelf-guide-metric">{p.note}</span>}</th><td>{p.qty}</td><td>{p.size}{p.metric && <span className="shelf-guide-metric">{p.metric}</span>}</td></tr>
             ))}
           </tbody>
         </table>
       )}
 
-      {step.details?.map(d => (
-        <figure key={d.title} className="shelf-guide-detail">
-          <img src={svgDataUrl(d.svg)} alt={d.alt} />
-          <figcaption>{d.title}</figcaption>
-        </figure>
-      ))}
+      {step.details && step.details.length > 0 && (
+        <div className={step.scene ? undefined : 'shelf-guide-detail-grid'}>
+          {step.details.map(d => (
+            <figure key={d.title} className="shelf-guide-detail">
+              <img src={svgDataUrl(d.svg)} alt={d.alt} />
+              <figcaption>{d.title}</figcaption>
+            </figure>
+          ))}
+        </div>
+      )}
 
       {step.cautions.map(c => (
         <p key={c} className="shelf-guide-note is-caution"><AlertTriangle size={15} aria-hidden="true" /> <span>{c}</span></p>

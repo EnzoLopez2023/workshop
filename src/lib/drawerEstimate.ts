@@ -230,7 +230,7 @@ export function drawerHardwareList(plan: DrawerPlan, config: DrawerConfig, units
   }
   if (ct?.material === 'butcher') {
     items.push({ key: 'butcher-block', name: `${slabName} countertop, ${f(ct.x1 - ct.x0)} × ${f(ct.z1 - ct.z0)}`, qty: 1, unit: 'ea', note: 'Buy it at least this size and cut it down; seal both faces.', priceKey: 'butcherBlock', url: slabUrl });
-    items.push({ key: 'figure8', name: 'Figure-8 tabletop fasteners', qty: 8, unit: 'ea', note: 'On the top stretchers; they let a solid-wood top move with the seasons.', priceKey: 'figure8' });
+    items.push({ key: 'figure8', name: 'Figure-8 tabletop fasteners', qty: 8, unit: 'ea', note: `On the top stretchers; they let a solid-wood top move with the seasons. Two screws each: ${f(5 / 8)} into the stretcher, and shorter than ${f(ct.y1 - ct.y0 - 1 / 4)} into the top.`, priceKey: 'figure8' });
   }
 
   if (desk && !desk.table && config.desk?.topMaterial === 'butcher') {
@@ -256,7 +256,7 @@ export function drawerHardwareList(plan: DrawerPlan, config: DrawerConfig, units
     qty: boxes(n * 4, 100),
     unit: 'box of 100',
     uses: n * 4,
-    note: 'Four per drawer front, through the box front. Drill the box holes oversize so the front can be adjusted.',
+    note: 'Four per drawer front, through the oversize holes in the box front. Get washers for them.',
     priceKey: 'frontScrews',
   });
 
@@ -328,7 +328,7 @@ export function drawerHardwareList(plan: DrawerPlan, config: DrawerConfig, units
     }
   }
 
-  if (!bk && !desk && plan.mount === 'floor' && config.base !== 'casters' && plan.overallHeight > 30) {
+  if ((!bk && !desk && plan.mount === 'floor' && config.base !== 'casters' && plan.overallHeight > 30) || (plan.countertop && plan.base?.kind === 'kick')) {
     items.push({ key: 'anti-tip', name: 'Anti-tip furniture strap', qty: 1, unit: 'kit', note: 'Open drawers shift the weight forward; anchor the top to a stud.', priceKey: 'antiTip' });
   }
 

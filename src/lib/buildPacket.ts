@@ -2,13 +2,13 @@
 // design at a glance, cut list, cutting order, hardware and cost, shop jigs and
 // 3D-print list — ahead of the illustrated build guide (see guidePrintHtml).
 
-import { escapeHtmlText as esc } from './buildGuide.ts';
+import { escapeHtmlText as esc, planSheetsByThickness } from './buildGuide.ts';
 import { cuttingOrder } from './cuttingOrder.ts';
-import type { DrawerJig } from './drawerExport.ts';
+import { jigCuts, type DrawerJig } from './drawerExport.ts';
 import { jigVisual } from './drawerJigVisuals.ts';
 import { BASE_LABELS, boxedDrawers, sheetParts, type DrawerConfig, type DrawerPlan } from './drawerUnit.ts';
 import { GF_PITCH, GF_UNIT } from './gridfinity.ts';
-import { partSvg } from './shelfExport.ts';
+import { partPicture } from './shelfExport.ts';
 import { formatLength, type LengthUnit } from './shelving.ts';
 
 export interface PacketCost {
@@ -47,17 +47,21 @@ export function drawerPacketHtml(input: {
     <dl class="facts">
       ${fact('Overall', `${f(plan.overallWidth)} × ${f(plan.overallHeight)} × ${f(plan.overallDepth)}`)}
       ${plan.bookcase ? fact('With the bookcase', `${f(plan.totalHeight)} tall; bookcase ${f(plan.bookcase.config.height)} × ${f(plan.bookcase.config.depth)} deep, ${plan.bookcase.shelfPlan.bays.length} bay${plan.bookcase.shelfPlan.bays.length === 1 ? '' : 's'}`) : ''}
+      ${plan.countertop ? fact('With the countertop', `${f(plan.countertop.x1 - plan.countertop.x0)} × ${f(plan.countertop.y1)} × ${f(plan.countertop.z1 - plan.countertop.z0)}`) : ''}
+      ${fact('Plywood to buy', planSheetsByThickness(sheetParts(plan.parts), units).map(g => `${g.sheets.layouts.length} sheet${g.sheets.layouts.length === 1 ? '' : 's'} of ${f(g.thickness)}`).join(', '))}
       ${fact('Drawers', `${boxed.length * plan.unitCount}${plan.columns.length > 1 ? ` in ${plan.columns.length} columns` : ''}`)}
       ${fact('Slides', [...new Set(boxed.map(d => d.box.depth))].map(l => `${f(l)} ${plan.slide.undermount ? 'Blum TANDEM plus' : 'LONTAN'}`).join(', ') || '—')}
       ${fact('Mounting', plan.mount === 'wall' ? 'French cleat' : plan.mount === 'under-desk' ? 'Under a desk' : BASE_LABELS[config.base])}
     </dl>
   </section>`;
 
+  const turned = sheetParts(plan.parts).filter(p => p.width > (metric ? 1220 / 25.4 : 48) + 1e-6).map(p => p.name.toLowerCase());
   const cutList = `
   <section class="packet">
     <h2>Cut list</h2>
+    <p class="summary">Length runs along the grain${turned.length ? ` (except the ${esc(turned.join(' and '))}, turned to fit the sheet)` : ''}.${plan.banding ? ` Banded parts are listed at the size to cut, ${Math.round(plan.banding.thickness * 254) / 10} mm short per banded edge.` : ''} ≈ means to the nearest ${metric ? '0.1 mm' : '1/32″'}: cut to the size shown.</p>
     <table><thead><tr><th>Part</th><th>Qty</th><th>Length</th><th>Width</th><th>Thick</th><th>Notes</th></tr></thead><tbody>
-      ${plan.parts.map(p => `<tr><td>${esc(p.name)}</td><td>${p.qty}</td><td>${esc(f(p.length))}</td><td>${esc(f(p.width))}</td><td>${esc(f(p.thickness))}</td><td>${esc(p.note ?? '')}</td></tr>`).join('')}
+      ${plan.parts.map(p => `<tr><td>${esc(p.name)}</td><td>${p.qty}</td><td class="size">${esc(f(p.length))}</td><td class="size">${esc(f(p.width))}</td><td class="size">${esc(f(p.thickness))}</td><td>${esc(p.note ?? '')}</td></tr>`).join('')}
     </tbody></table>
   </section>`;
 
@@ -65,6 +69,7 @@ export function drawerPacketHtml(input: {
   const cutting = `
   <section class="packet">
     <h2>Cutting order</h2>
+    <p class="summary">Set the fence once for each width, cut everything listed under it, then move on.</p>
     ${order.map(g => `
       <h3>${esc(f(g.thickness))} plywood — ${g.fenceSettings} fence and ${g.stopSettings} stop settings</h3>
       <ol>${g.rips.map(r => `<li><strong>Rip fence at ${esc(f(r.width))}</strong>: ${r.strips} strip${r.strips === 1 ? '' : 's'}
@@ -83,18 +88,20 @@ export function drawerPacketHtml(input: {
     </tbody></table>` : ''}
   </section>`;
 
+  const cuts = jigCuts(jigs, plan, config);
   const jigList = `
   <section class="packet page-break">
     <h2>Shop jigs</h2>
+    <p class="summary">Cut these before the step that needs them. The build guide’s “Make the shop jigs” step gives the step numbers.</p>
     ${jigs.map(j => {
-      const pieces = [j.face, ...(j.extraFaces ?? [])];
+      const pieces = cuts.find(c => c.jig === j)?.pieces ?? [];
       const visual = jigVisual(j);
       return `<div class="jig">
-        <img src="${svgUrl(partSvg(j.face, units))}" alt="">
+        <img src="${svgUrl(partPicture(j.face, units))}" alt="">
         <div>
           <h3>${esc(j.title ?? j.face.piece)}</h3>
           ${j.make ? `<p class="summary">${esc(j.make)}</p>` : ''}
-          <p>${pieces.map(p => `${esc(pieces.length > 1 ? `${p.piece}: ` : '')}${esc(f(p.length))} × ${esc(f(p.width))} × ${esc(f(p.thickness))}`).join('<br>')}</p>
+          <table><thead><tr><th>Piece</th><th>Qty</th><th>Size</th><th>Cut on</th></tr></thead><tbody>${pieces.map(p => `<tr><td>${esc(p.name)}</td><td>${p.qty}</td><td>${esc(f(p.length))} × ${esc(f(p.width))} × ${esc(f(p.thickness))}</td><td>${p.cut === 'cnc' ? 'CNC' : 'Saw'}</td></tr>`).join('')}</tbody></table>
           ${visual.panels.length ? `<div class="jig-panels">${visual.panels.map((p, i) => `<figure><img src="${svgUrl(p.svg)}" alt=""><figcaption><b>${i + 1}.</b> ${esc(p.caption)}</figcaption></figure>`).join('')}</div>` : ''}
           ${visual.notes.length ? `<ul>${visual.notes.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
         </div>
