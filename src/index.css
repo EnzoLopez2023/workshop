@@ -3664,6 +3664,25 @@ tbody td {
   gap: 6px;
 }
 
+.cut-plan-stock-row {
+  align-items: start;
+}
+
+.cut-plan-stock-row > span {
+  line-height: 44px;
+}
+
+.cut-plan-stock-row .shelf-other-unit,
+.cut-plan-kerf .shelf-other-unit {
+  color: var(--color-muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.cut-plan-stock-row input {
+  width: 100%;
+}
+
 .cut-plan-stock-row > span {
   color: var(--color-muted);
   text-align: center;
@@ -6177,6 +6196,37 @@ tbody td {
   font-family: var(--font-rounded);
   font-variant-numeric: tabular-nums;
   font-weight: 650;
+}
+
+/* The same length in the other unit, beside or under the design's own. */
+.shelf-dim-text.is-other,
+.shelf-dim-text .is-other {
+  opacity: 0.8;
+  font-weight: 500;
+}
+
+.both-units {
+  display: inline-block;
+  line-height: 1.2;
+  text-align: left;
+  vertical-align: middle;
+}
+
+dd > .shelf-other-unit,
+.both-units > .shelf-other-unit {
+  display: block;
+  color: var(--color-muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+
+.form-field-label > .shelf-other-unit {
+  display: block;
+  color: var(--color-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .shelf-placeholder {
@@ -11048,7 +11098,7 @@ tbody td {
 }
 
 .wb-page .shelf-inch-input input:not([type="checkbox"]):not([type="radio"]) {
-  padding-right: 26px;
+  padding-right: 32px;
   text-align: right;
 }
 

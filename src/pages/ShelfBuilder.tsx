@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle, ArrowLeft, Redo2, Undo2, GitCompare, Layers, Focus, Check, ChevronDown, Clipboard, FolderOpen, Library, Loader2, Save, FolderPlus, Printer, RotateCcw,
 } from 'lucide-react';
+import { formatBoth, otherLength, withBothUnits } from '../lib/bothUnits';
 import { Button, PageFrame, SegmentedControl } from '../components/ui';
 import { DimH, DimV, InspectorSection, IssuesPanel, LengthField, Stat, Stepper, ThicknessSelect, Toggle } from '../components/builderControls';
 import { partOfSolidName, solidIsPart } from '../lib/partSelection';
@@ -533,8 +534,9 @@ export default function ShelfBuilder() {
     setAddingToProject(false);
   };
   const units = form.units;
-  const fmt = (inches: number) => formatLength(inches, units);
-  const otherUnit = (inches: number) => formatLength(inches, units === 'mm' ? 'in' : 'mm');
+  const fmt = (inches: number) => formatBoth(inches, units);
+  const oneUnit = (inches: number) => formatLength(inches, units);
+  const otherUnit = (inches: number) => otherLength(inches, units);
 
   useEffect(() => {
     try {
@@ -573,7 +575,7 @@ export default function ShelfBuilder() {
   const sheetSummary = useMemo(() => {
     if (!(plan && config && valid)) return '';
     return planShelfSheetGroups(plan, config, units)
-      .map(g => `${g.sheets.layouts.length} × ${formatLength(g.thickness, units)}`).join(', ');
+      .map(g => `${g.sheets.layouts.length} × ${formatBoth(g.thickness, units)}`).join(', ');
   }, [plan, config, valid, units]);
 
   // Click a dimension in the 3D view to change it: the overall width spreads over the bays,
@@ -725,7 +727,7 @@ export default function ShelfBuilder() {
     if (!plan) return;
     const lines = [
       ['Part', 'Qty', 'Length', 'Width', 'Thickness', 'Notes'].join('\t'),
-      ...plan.parts.map(p => [p.name, p.qty, fmt(p.length), fmt(p.width), fmt(p.thickness), p.note ?? ''].join('\t')),
+      ...plan.parts.map(p => [p.name, p.qty, fmt(p.length), fmt(p.width), fmt(p.thickness), withBothUnits(p.note ?? '')].join('\t')),
     ];
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
@@ -1145,7 +1147,7 @@ export default function ShelfBuilder() {
               <div className="shelf-height-mode">
                 <span className="form-field-label">Shelf-pin holes</span>
                 <SegmentedControl label="Shelf-pin spacing" value={form.pinSystem} options={PIN_OPTIONS} onChange={pinSystem => update({ pinSystem })} />
-                <small>Columns {fmt(plan?.pinHoles[0]?.frontInset ?? 1.5)} in from the front and back edges, starting 2″ clear of each fixed shelf.</small>
+                <small>Columns {fmt(plan?.pinHoles[0]?.frontInset ?? 1.5)} in from the front and back edges, starting {fmt(2)} clear of each fixed shelf.</small>
               </div>
             )}
 
@@ -1365,7 +1367,7 @@ export default function ShelfBuilder() {
               value={form.shelfThickness}
               error={fieldErrors.shelfThickness}
               hint="Fixed and adjustable shelves. Thicker shelves sag less."
-              placeholder={`Same as case${config ? ` (${fmt(config.thickness)})` : ''}`}
+              placeholder={`Same as case${config ? `: ${fmt(config.thickness)}` : ''}`}
               onChange={shelfThickness => update({ shelfThickness })}
               sameAsCase
             />
@@ -1377,7 +1379,7 @@ export default function ShelfBuilder() {
                   value={form.backThickness}
                   error={fieldErrors.backThickness}
                   hint="A thinner back (1/4 or 1/2 in) is bradded on and saves weight. Same as case is a stiff back, glued and screwed."
-                  placeholder={`Same as case${config ? ` (${fmt(config.thickness)})` : ''}`}
+                  placeholder={`Same as case${config ? `: ${fmt(config.thickness)}` : ''}`}
                   onChange={backThickness => update({ backThickness })}
                   sameAsCase
                   back
@@ -1437,7 +1439,7 @@ export default function ShelfBuilder() {
                 <span className="sr-only" role="status">{copyStatus}</span>
               </div>
             </header>
-            <CutListTable parts={plan.parts} fmt={fmt} otherUnit={otherUnit} onPick={name => { setSelectedBay(null); setSelectedPart(name); setTab('model'); }} />
+            <CutListTable parts={plan.parts} fmt={oneUnit} otherUnit={otherUnit} onPick={name => { setSelectedBay(null); setSelectedPart(name); setTab('model'); }} />
             {addingToProject && (
               <div id="shelf-add-project">
                 <ShelfAddToProject
@@ -1592,7 +1594,7 @@ function FrontElevation({ plan, thickness: t, fmt }: { plan: ShelfPlan; thicknes
   return (
     <figure className="shelf-drawing">
       <svg
-        viewBox={`${-pad * 0.4} ${-pad * 0.6} ${W + pad * 1.6} ${H + pad * 1.9}`}
+        viewBox={`${-pad * 0.4} ${-pad * 0.6} ${W + pad * 1.6} ${H + pad * 2.35}`}
         role="img"
         aria-label={`Front elevation, ${fmt(W)} wide by ${fmt(H)} tall with ${plan.bays.length} bays`}
       >
@@ -1622,7 +1624,7 @@ function FrontElevation({ plan, thickness: t, fmt }: { plan: ShelfPlan; thicknes
         {plan.bays.map(bay => (
           <DimH key={bay.index} x1={bay.x} x2={bay.x + bay.width} y={H + pad * 0.45} fs={fs * 0.8} label={fmt(bay.width)} />
         ))}
-        <DimH x1={0} x2={W} y={H + pad * 1.05} fs={fs} label={fmt(W)} />
+        <DimH x1={0} x2={W} y={H + pad * 1.35} fs={fs} label={fmt(W)} />
         <DimV y1={0} y2={H} x={W + pad * 0.55} fs={fs} label={fmt(H)} />
       </svg>
     </figure>
@@ -1642,7 +1644,7 @@ function SideSection({ plan, config, fmt }: { plan: ShelfPlan; config: ShelfConf
   return (
     <figure className="shelf-drawing is-section">
       <svg
-        viewBox={`${-pad} ${-pad * 1.2} ${depth + pad * 2.4} ${H + pad * 2.6}`}
+        viewBox={`${-pad} ${-pad * 1.2} ${depth + pad * 2.4} ${H + pad * 2.95}`}
         role="img"
         aria-label={`Side section: ${fmt(D)} shelf, ${fmt(plan.backThickness)} back, ${fmt(plan.cleatGap)} cleat gap, ${fmt(depth)} side`}
       >
@@ -1662,7 +1664,7 @@ function SideSection({ plan, config, fmt }: { plan: ShelfPlan; config: ShelfConf
         <text className="shelf-dim-text" x={0} y={-pad * 0.55} fontSize={fs}>Front</text>
         <text className="shelf-dim-text" x={depth} y={-pad * 0.75} fontSize={fs} textAnchor="end">{config.mounting === 'wall' ? 'Wall' : 'Back'}</text>
         <DimH x1={0} x2={D} y={H + pad * 0.5} fs={fs} label={fmt(D)} />
-        <DimH x1={0} x2={depth} y={H + pad * 1.2} fs={fs} label={`Side ${fmt(depth)}`} />
+        <DimH x1={0} x2={depth} y={H + pad * 1.35} fs={fs} label={`Side ${fmt(depth)}`} />
       </svg>
       <figcaption>
         Side section{plan.cleatGap > 0 ? ': back inset for the French cleat' : ''}

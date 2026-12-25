@@ -2,7 +2,8 @@
 // design at a glance, cut list, cutting order, hardware and cost, shop jigs and
 // 3D-print list — ahead of the illustrated build guide (see guidePrintHtml).
 
-import { ENDS_REUSED_NOTE, escapeHtmlText as esc, planSheetsByThickness } from './buildGuide.ts';
+import { inchText, withBothUnits } from './bothUnits.ts';
+import { ENDS_REUSED_NOTE, escapeHtmlText, planSheetsByThickness } from './buildGuide.ts';
 import { cuttingOrder } from './cuttingOrder.ts';
 import { jigCuts, type DrawerJig } from './drawerExport.ts';
 import { jigVisual } from './drawerJigVisuals.ts';
@@ -24,6 +25,8 @@ export interface PacketHardware {
 }
 
 const svgUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+/** Escaped text with every measurement in both units. */
+const esc = (s: string) => escapeHtmlText(withBothUnits(s));
 const money = (n: number) => `$${n.toFixed(2)}`;
 
 export function drawerPacketHtml(input: {
@@ -59,7 +62,7 @@ export function drawerPacketHtml(input: {
   const cutList = `
   <section class="packet">
     <h2>Cut list</h2>
-    <p class="summary">Length runs along the grain${turned.length ? ` (except the ${esc(turned.join(' and '))}, turned to fit the sheet)` : ''}.${plan.banding ? ` Banded parts are listed at the size to cut, ${Math.round(plan.banding.thickness * 254) / 10} mm short per banded edge.` : ''} ≈ means to the nearest ${metric ? '0.1 mm' : '1/32″'}: cut to the size shown.</p>
+    <p class="summary">Length runs along the grain${turned.length ? ` (except the ${esc(turned.join(' and '))}, turned to fit the sheet)` : ''}.${plan.banding ? ` Banded parts are listed at the size to cut, ${Math.round(plan.banding.thickness * 254) / 10} mm (${inchText(plan.banding.thickness)}) short per banded edge.` : ''} ≈ means to the nearest ${metric ? '0.1 mm' : '1/32″'}: cut to the size shown.</p>
     <table><thead><tr><th>Part</th><th>Qty</th><th>Length</th><th>Width</th><th>Thick</th><th>Notes</th></tr></thead><tbody>
       ${plan.parts.map(p => `<tr><td>${esc(p.name)}</td><td>${p.qty}</td><td class="size">${esc(f(p.length))}</td><td class="size">${esc(f(p.width))}</td><td class="size">${esc(f(p.thickness))}</td><td>${esc(p.note ?? '')}</td></tr>`).join('')}
     </tbody></table>
@@ -103,7 +106,7 @@ export function drawerPacketHtml(input: {
         <div>
           <h3>${esc(j.title ?? j.face.piece)}</h3>
           ${j.make ? `<p class="summary">${esc(j.make)}</p>` : ''}
-          <table><thead><tr><th>Piece</th><th>Qty</th><th>Size</th><th>Cut on</th></tr></thead><tbody>${pieces.map(p => `<tr><td>${esc(p.name)}</td><td>${p.qty}</td><td>${esc(f(p.length))} × ${esc(f(p.width))} × ${esc(f(p.thickness))}</td><td>${p.cut === 'cnc' ? 'CNC' : 'Saw'}</td></tr>`).join('')}</tbody></table>
+          <table><thead><tr><th>Piece</th><th>Qty</th><th>Size</th><th>Cut on</th></tr></thead><tbody>${pieces.map(p => `<tr><td>${esc(p.name)}</td><td>${p.qty}</td><td>${esc(`${f(p.length)} × ${f(p.width)} × ${f(p.thickness)}`)}</td><td>${p.cut === 'cnc' ? 'CNC' : 'Saw'}</td></tr>`).join('')}</tbody></table>
           ${visual.notes.length ? `<ul>${visual.notes.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
         </div>
         ${visual.panels.length ? `<div class="jig-panels n${visual.panels.length}">${visual.panels.map((p, i) => `<figure><img src="${svgUrl(p.svg)}" alt=""><figcaption><b>${i + 1}.</b> ${esc(p.caption)}</figcaption></figure>`).join('')}</div>` : ''}

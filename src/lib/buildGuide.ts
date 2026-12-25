@@ -4,6 +4,7 @@
 
 import { buildColorMap, optimizeCutsWithGrain, piecesBeyondOffcuts, type CutPiece, type SheetLayout } from './cutPlan.ts';
 import { formatSag, hardwareList, quantityLabel, sagCheck, SHELF_LOADS } from './shelfEstimate.ts';
+import { sizeLines, withBothUnits } from './bothUnits.ts';
 import {
   decimalString,
   formatLength,
@@ -31,7 +32,7 @@ export interface GuidePart {
   name: string;
   qty: number;
   size: string;
-  /** The same size in millimetres, when `size` is in inches. */
+  /** The same size in the other unit. */
   metric?: string;
   /** A short remark under the name, e.g. how a jig piece is cut and which step uses it. */
   note?: string;
@@ -74,19 +75,29 @@ export function withMetricText(text: string): string {
 
 /** A part's inch size ("64" × 3 1/8" × 3/4"") in millimetres ("1626 × 79 × 19.1 mm"); undefined when it isn't in inches. */
 export function metricSize(size: string): string | undefined {
-  if (!/["″]/.test(size)) return undefined;
+  if (!/["″]/.test(size) || / mm\b/.test(size)) return undefined;
   return `${inchTokens(size).map(metricNumber).join(' × ')} mm`;
 }
 
-/** Every step's wording and part sizes with their metric equivalents. */
+/** A part's size in the unit it isn't written in: millimetres for an inch size, inches for a metric one. */
+function otherSize(size: string): string | undefined {
+  const metric = metricSize(size);
+  if (metric) return metric;
+  const both = withBothUnits(size);
+  return both === size ? undefined : both.slice(size.length + 2, -1);
+}
+
+/** Every step's wording, drawings' titles and part sizes in both units. */
 export function guideWithMetric(steps: GuideStep[]): GuideStep[] {
   return steps.map(step => ({
     ...step,
-    summary: withMetricText(step.summary),
-    instructions: step.instructions.map(withMetricText),
-    tips: step.tips.map(withMetricText),
-    cautions: step.cautions.map(withMetricText),
-    parts: step.parts.map(p => (p.metric || !metricSize(p.size) ? p : { ...p, metric: metricSize(p.size) })),
+    title: withBothUnits(step.title),
+    summary: withBothUnits(step.summary),
+    instructions: step.instructions.map(withBothUnits),
+    tips: step.tips.map(withBothUnits),
+    cautions: step.cautions.map(withBothUnits),
+    parts: step.parts.map(p => ({ ...p, ...(p.note ? { note: withBothUnits(p.note) } : {}), metric: p.metric ?? otherSize(p.size) })),
+    ...(step.details ? { details: step.details.map(d => ({ ...d, title: withBothUnits(d.title), alt: withBothUnits(d.alt) })) } : {}),
   }));
 }
 
@@ -311,24 +322,28 @@ export function sheetLayoutSvg(layout: SheetLayout, colors: Map<string, string>,
     const cy = p.y + p.width / 2;
     const rotate = portrait ? ` transform="rotate(-90 ${cx} ${cy})"` : '';
     const run = portrait ? p.width : p.length;
-    const size = `${formatDim(p.length)} × ${formatDim(p.width)}`;
+    const { main: size, other } = sizeLines(formatDim(p.length), formatDim(p.width));
     // The largest type that fits: name over size where there's height for both, side by side on a narrow strip.
     const fit = (text: string, height: number, most: number) => Math.min(height, most, (run * 0.94) / (text.length * 0.6));
-    const stacked = short >= 4.5;
+    // Two units need a line each: three lines on a wide part, two on a strip (its name beside the first).
+    const stacked = short >= (other ? 7 : 4.5);
+    const twoLine = !stacked && !!other && short >= 2;
     const oneLine = `${p.partName}  ${size}`;
-    const lineSize = fit(oneLine, short * 0.44, 2.6);
-    const inline = !stacked && short >= 2 && lineSize >= 0.9;
-    const nameSize = stacked ? fit(p.partName, short * 0.36, 2.6) : inline ? lineSize : Math.min(short * 0.44, 2.6);
-    const dimSize = fit(size, short * 0.3, 1.9);
+    const lineSize = twoLine ? Math.min(fit(oneLine, short * 0.4, 2.6), fit(other!, short * 0.4, 2.6)) : fit(oneLine, short * 0.44, 2.6);
+    const inline = !stacked && short >= 2 && lineSize >= 0.7;
+    const nameSize = stacked ? fit(p.partName, short * (other ? 0.28 : 0.36), 2.6) : inline ? lineSize : Math.min(short * 0.44, 2.6);
+    const dimSize = Math.min(fit(size, short * (other ? 0.22 : 0.3), 1.9), other ? fit(other, short * 0.22, 1.9) : Infinity);
     const showName = short >= 2 && run >= 5;
     const showDims = stacked && run >= 10;
     const maxChars = Math.max(3, Math.floor(run / (nameSize * 0.6)));
     const label = inline ? oneLine : p.partName.length > maxChars ? `${p.partName.slice(0, maxChars - 1)}…` : p.partName;
-    const offset = showDims ? nameSize * 0.6 : 0;
+    const offset = showDims ? (other ? nameSize * 0.55 + dimSize * 0.6 : nameSize * 0.6) : 0;
+    const nameY = inline && twoLine ? cy - lineSize * 0.52 : cy - offset;
+    const dimY = other ? cy + nameSize * 0.55 : cy + offset * 1.4;
     return `<g>
       <rect x="${p.x}" y="${p.y}" width="${p.length}" height="${p.width}" fill="${fill}" fill-opacity="0.85" stroke="#15332E" stroke-width="0.15"/>
-      ${showName ? `<text x="${cx}" y="${cy - offset}" font-size="${nameSize.toFixed(2)}" font-family="${font}" font-weight="700" fill="#15332E" text-anchor="middle" dominant-baseline="middle"${rotate}>${escapeXml(label)}</text>` : ''}
-      ${showDims ? `<text x="${cx}" y="${cy + offset * 1.4}" font-size="${dimSize.toFixed(2)}" font-family="${font}" fill="#15332E" text-anchor="middle" dominant-baseline="middle"${rotate}>${escapeXml(size)}</text>` : ''}
+      ${showName ? `<text x="${cx}" y="${nameY}" font-size="${nameSize.toFixed(2)}" font-family="${font}" font-weight="700" fill="#15332E" text-anchor="middle" dominant-baseline="middle"${rotate}>${escapeXml(label)}${inline && twoLine ? `<tspan x="${cx}" dy="1.1em" font-weight="400">${escapeXml(other!)}</tspan>` : ''}</text>` : ''}
+      ${showDims ? `<text x="${cx}" y="${dimY}" font-size="${dimSize.toFixed(2)}" font-family="${font}" fill="#15332E" text-anchor="middle" dominant-baseline="middle"${rotate}>${escapeXml(size)}${other ? `<tspan x="${cx}" dy="1.2em">${escapeXml(other)}</tspan>` : ''}</text>` : ''}
     </g>`;
   }).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.5 -0.5 ${L + 1} ${W + 1}" width="${(L + 1) * 10}" height="${(W + 1) * 10}">
@@ -447,7 +462,7 @@ export function buildGuideSteps(plan: ShelfPlan, config: ShelfConfig, units: Len
     title: 'What you’re building',
     summary: `A ${n}-bay ${wall ? 'wall-mounted' : 'floor-standing'} unit, ${f(plan.overallWidth)} wide × ${f(plan.overallHeight)} tall × ${f(plan.sideDepth)} deep. Each bay is ${widthText} wide with ${openings.phrase}.`,
     instructions: [
-      `Plywood: ${sheetGroups.map(g => `${plural(g.sheets.layouts.length)} of ${f(g.thickness)}`).join(', ')} (${sheetGroups[0].sheets.sheetSize}), laid out in step 2. Buy one extra if you want room for a miscut.`,
+      `Plywood: ${sheetGroups.map(g => `${plural(g.sheets.layouts.length)} of ${f(g.thickness)}`).join(', ')} — each ${sheetGroups[0].sheets.sheetSize} — laid out in step 2. Buy one extra if you want room for a miscut.`,
       ...(plan.frame ? [`Solid wood for the face frame: ${f(plan.frame.thickness)} thick, ${f(plan.frame.stileWidth)} wide and up — see the cut list.`] : []),
       `Hardware: ${hardware.filter(h => !h.optional).map(h => `${quantityLabel(h.qty, h.unit)} × ${h.name.charAt(0).toLowerCase()}${h.name.slice(1)}`).join('; ')}.`,
       `Tools: ${tools.join('; ')}.`,

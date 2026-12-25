@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
 import { AlertTriangle, Download } from 'lucide-react';
+import { formatBoth, sizeText } from '../lib/bothUnits';
 import { Button } from './ui';
 import CncExport, { DXF_TYPE, saveFile, SVG_TYPE, svgThumb } from './CncExport';
 import { planShelfSheetGroups } from '../lib/buildGuide';
 import { fileName, flipFaces, partFaces, pinJig, pinJigDxf, pinJigSvg, type PartFace } from '../lib/shelfExport';
-import { formatLength, type LengthUnit, type ShelfConfig, type ShelfPlan } from '../lib/shelving';
+import { type LengthUnit, type ShelfConfig, type ShelfPlan } from '../lib/shelving';
 
 interface Props {
   plan: ShelfPlan;
@@ -29,11 +30,11 @@ export default function ShelfExport({ plan, config, units }: Props) {
   const sheetGroups = useMemo(() => {
     const groups = planShelfSheetGroups(plan, config, units);
     // One thickness needs no label; several are labelled by thickness, like the Drawer Builder's.
-    return groups.length === 1 ? [{ sheets: groups[0].sheets }] : groups.map(g => ({ label: formatLength(g.thickness, units), sheets: g.sheets }));
+    return groups.length === 1 ? [{ sheets: groups[0].sheets }] : groups.map(g => ({ label: formatBoth(g.thickness, units), sheets: g.sheets }));
   }, [plan, config, units]);
   const flips = flipFaces(faces);
   const jig = useMemo(() => pinJig(plan), [plan]);
-  const f = (inches: number) => formatLength(inches, units);
+  const f = (inches: number) => formatBoth(inches, units);
 
   return (
     <CncExport
@@ -60,7 +61,7 @@ export default function ShelfExport({ plan, config, units }: Props) {
             <img src={svgThumb(pinJigSvg(jig, units))} alt={`Jig with ${jig.holesPerColumn} holes in each of two columns`} />
             <div>
               <p>
-                {f(jig.length)} × {f(jig.width)} from {f(jig.thickness)} MDF or plywood — {jig.holesPerColumn} holes in each of two columns,
+                {sizeText(f(jig.length), f(jig.width))} from {f(jig.thickness)} MDF or plywood — {jig.holesPerColumn} holes in each of two columns,
                 {' '}{config.pinSystem === 'metric' ? '32 mm' : f(1)} apart, {config.pinSystem === 'metric' ? '5 mm' : f(0.25)} through holes.
               </p>
               <ol className="shelf-export-steps">

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Download } from 'lucide-react';
+import { formatBoth, sizeText, withBothUnits } from '../lib/bothUnits';
 import { Button } from './ui';
 import CncExport, { DXF_TYPE, saveFile, SVG_TYPE, svgThumb } from './CncExport';
 import { planSheetsByThickness } from '../lib/buildGuide';
@@ -17,14 +18,14 @@ interface Props {
 }
 
 export default function DrawerExport({ plan, config, units }: Props) {
-  const f = (inches: number) => formatLength(inches, units);
+  const f = (inches: number) => formatBoth(inches, units);
   const faces = useMemo(() => drawerPartFaces(plan, config), [plan, config]);
   const groups = useMemo(
-    () => planSheetsByThickness(sheetParts(plan.parts), units).map(g => ({ label: formatLength(g.thickness, units), sheets: g.sheets })),
+    () => planSheetsByThickness(sheetParts(plan.parts), units).map(g => ({ label: formatBoth(g.thickness, units), sheets: g.sheets })),
     [plan, units],
   );
   // f only depends on units.
-  const jigs = useMemo(() => drawerJigs(plan, config, f), [plan, config, units]);
+  const jigs = useMemo(() => drawerJigs(plan, config, i => formatLength(i, units)), [plan, config, units]);
   // Every Gridfinity tile size in the design, with how many to print (all units, all drawers).
   const tiles = useMemo(() => {
     const out: { columns: number; rows: number; count: number; drawers: string[] }[] = [];
@@ -124,20 +125,20 @@ export default function DrawerExport({ plan, config, units }: Props) {
                   return (
                     <li key={jig.face.id} className="drawer-jig-card">
                       <h5 className="drawer-jig-title">{name}</h5>
-                      {jig.make && <p className="drawer-jig-make">Make: {jig.make}</p>}
+                      {jig.make && <p className="drawer-jig-make">Make: {withBothUnits(jig.make)}</p>}
                       {visual.panels.length > 0 && (
                         <ol className="drawer-jig-panels" aria-label={`How to use the ${name.toLowerCase()}`}>
                           {visual.panels.map((panel, i) => (
                             <li key={i}>
                               <img src={svgThumb(panel.svg)} alt="" />
-                              <p><span className="drawer-jig-step" aria-hidden="true">{i + 1}</span>{panel.caption}</p>
+                              <p><span className="drawer-jig-step" aria-hidden="true">{i + 1}</span>{withBothUnits(panel.caption)}</p>
                             </li>
                           ))}
                         </ol>
                       )}
                       {visual.notes.length > 0 && (
                         <ul className="drawer-jig-notes">
-                          {visual.notes.map(note => <li key={note}>{note}</li>)}
+                          {visual.notes.map(note => <li key={note}>{withBothUnits(note)}</li>)}
                         </ul>
                       )}
                       <div className="drawer-jig-files">
@@ -145,7 +146,7 @@ export default function DrawerExport({ plan, config, units }: Props) {
                         <ul className="drawer-jig-pieces">
                           {pieces.map(piece => (
                             <li key={piece.id}>
-                              <span>{pieces.length > 1 ? piece.piece : ''} {f(piece.length)} × {f(piece.width)} × {f(piece.thickness)}</span>
+                              <span>{pieces.length > 1 ? piece.piece : ''} {sizeText(f(piece.length), f(piece.width), f(piece.thickness))}</span>
                               <span className="shelf-export-buttons">
                                 <Button variant="ghost" onClick={() => saveFile(fileName(`drawer ${piece.piece}`, 'svg'), partSvg(piece, units), SVG_TYPE)} aria-label={`Download ${piece.piece} as SVG`}>
                                   <Download size={16} aria-hidden="true" /> SVG

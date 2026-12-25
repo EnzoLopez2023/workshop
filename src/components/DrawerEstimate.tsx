@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import { formatBoth, withBothUnits } from '../lib/bothUnits';
 import { planSheetsByThickness } from '../lib/buildGuide';
 import {
   defaultDrawerPrices, drawerCostEstimate, drawerHardwareList, sheetPriceKey,
   type DrawerPriceKey, type DrawerPrices,
 } from '../lib/drawerEstimate';
 import { sheetParts, type DrawerConfig, type DrawerPlan } from '../lib/drawerUnit';
-import { formatLength, type LengthUnit } from '../lib/shelving';
+import { type LengthUnit } from '../lib/shelving';
 
 const PRICES_KEY = 'workshop-drawer-prices';
 
@@ -34,7 +35,7 @@ export function useDrawerEstimate(plan: DrawerPlan | null, config: DrawerConfig 
     const sheets = planSheetsByThickness(sheetParts(plan.parts), units).map(g => ({
       thickness: g.thickness,
       count: g.sheets.layouts.length,
-      label: `${formatLength(g.thickness, units)} plywood (${g.sheets.sheetSize}) — ${ROLE[sheetPriceKey(g.thickness, config)]}`,
+      label: `${formatBoth(g.thickness, units)} plywood, ${withBothUnits(g.sheets.sheetSize)} — ${ROLE[sheetPriceKey(g.thickness, config)]}`,
     }));
     const estimate = drawerCostEstimate(sheets, config, hardware, prices);
     return {

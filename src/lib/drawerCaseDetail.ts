@@ -217,7 +217,7 @@ export function caseJointDetail(plan: DrawerPlan, config: DrawerConfig, f: (inch
   const ax = (x: number) => 130 + x * s;
   const av = (v: number) => top + v * s;
   const xB = cut ? T - cut.depth : T; // where the back's edge sits
-  text(40, 30, 'Back corner, from above', 'start', 15, 600);
+  text(40, 18, 'Back corner, from above', 'start', 15, 600);
   poly(cut
     ? [[ax(0), av(0)], ...(behind > 0 ? [[ax(T), av(0)], [ax(T), av(behind)]] as Pt[] : []), [ax(xB), av(behind)], [ax(xB), av(behind + bt)], [ax(T), av(behind + bt)], [ax(T), av(L)], [ax(0), av(L)]]
     : [[ax(0), av(0)], [ax(T), av(0)], [ax(T), av(L)], [ax(0), av(L)]], wood);
@@ -252,7 +252,7 @@ export function caseJointDetail(plan: DrawerPlan, config: DrawerConfig, f: (inch
   const Hs = low + T + 1.2;
   const bx = (x: number) => panelA + 120 + x * s;
   const by = (y: number) => top + (Hs - y) * s;
-  text(bx(0) - 90, 30, 'Bottom to side, from the front', 'start', 15, 600);
+  text(bx(0) - 90, 18, 'Bottom to side, from the front', 'start', 15, 600);
   poly([[bx(0), by(0)], [bx(T), by(0)], [bx(T), by(Hs)], [bx(0), by(Hs)]], wood);
   poly([[bx(T), by(low)], [bx(T + reach), by(low)], [bx(T + reach), by(low + T)], [bx(T), by(low + T)]], '#f1e2c4');
   breakLine(bx(0), by(Hs), bx(T), by(Hs));
@@ -301,9 +301,9 @@ export function sideLayoutDetail(plan: DrawerPlan, config: DrawerConfig, f: (inc
   const kick = plan.base?.kind === 'kick' ? plan.base : null;
   // Small against its lettering, so the labels still read when printed.
   const s = Math.min(250 / h, 250 / depth);
-  const X = (z: number) => 150 + z * s;
+  const X = (z: number) => 172 + z * s;
   const Y = (y: number) => 70 + (h - y) * s;
-  text(X(0), 30, 'Inside face, front edge at the left', 'start', 15, 600);
+  text(X(0), 18, 'Inside face, front edge at the left', 'start', 15, 600);
   poly((kick ? [[kick.setback, 0], [depth, 0], [depth, h], [0, h], [0, up], [kick.setback, up]] : [[0, 0], [depth, 0], [depth, h], [0, h]]).map(([z, y]): Pt => [X(z), Y(y)]), wood);
   const band = (z0: number, z1: number, a: number, b: number, label: string) => {
     poly([[X(z0), Y(a)], [X(z1), Y(a)], [X(z1), Y(b)], [X(z0), Y(b)]], '#cfe3ee', ' stroke-dasharray="4 3"');
@@ -333,7 +333,7 @@ export function sideLayoutDetail(plan: DrawerPlan, config: DrawerConfig, f: (inc
     text(X(depth) + 26, Y(h * 0.6) + 31, `${f(cut.depth)} deep`, 'start', 13, 400, cutRed);
     if (cut.behind > 0) text(X(depth) + 26, Y(h * 0.6) + 48, `${f(cut.behind)} from the edge`, 'start', 13, 400, cutRed);
   }
-  dim(X(0) - 70, Y(0), X(0) - 70, Y(h), f(h), 'left');
+  dim(X(0) - 94, Y(0), X(0) - 94, Y(h), f(h), 'left');
   if (up > 0.01) dim(X(0) - 18, Y(0), X(0) - 18, Y(up), f(up), 'left');
   dim(X(0), Y(0) + 44, X(depth), Y(0) + 44, f(depth), 'below');
   const svg = jointSvg(X(depth) + 160, Y(0) + 104, out, `Blue: where the other parts land.${cut ? ` Red: the ${cut.kind}.` : ''} The other side is the mirror image.`);

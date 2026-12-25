@@ -2,6 +2,7 @@
 // many, and the cabinet (or whole unit) it belongs to. Kept at the top of the settings pane.
 
 import { X } from 'lucide-react';
+import { sizeText, withBothUnits } from '../lib/bothUnits';
 import type { ShelfPart, SolidKind } from '../lib/shelving';
 import { Button } from './ui';
 
@@ -33,7 +34,7 @@ export function partTagText(info: PartCardInfo, fmt: (n: number) => string): { t
   const [l, w, t] = info.size;
   return {
     title: info.part?.name ?? pieceName(info.piece ?? ''),
-    detail: `${fmt(l)} × ${fmt(w)} × ${fmt(t)}${info.part ? '' : ' (as drawn)'}`,
+    detail: `${sizeText(fmt(l), fmt(w), fmt(t))}${info.part ? '' : ' (as drawn)'}`,
   };
 }
 
@@ -58,11 +59,11 @@ export default function DrawerPartCard({ info, fmt, onClose, onShowCutList }: {
       <dl>
         {part && part.name !== shown && (<><dt>Cut as</dt><dd>{part.name}</dd></>)}
         <dt>{part ? 'L × W × T' : 'Drawn at'}</dt>
-        <dd className="drawer-part-size">{fmt(l)} × {fmt(w)} × {fmt(t)}</dd>
+        <dd className="drawer-part-size">{sizeText(fmt(l), fmt(w), fmt(t))}</dd>
         {part && (<><dt>In this design</dt><dd>{part.qty} {part.qty === 1 ? 'piece' : 'pieces'}{part.material === 'solid' ? ' · solid wood' : ' · plywood'}</dd></>)}
         {within && (<><dt>{within.label}</dt><dd>{fmt(within.size[0])} W × {fmt(within.size[1])} D × {fmt(within.size[2])} H</dd></>)}
       </dl>
-      {part?.note && <p>{part.note}</p>}
+      {part?.note && <p>{withBothUnits(part.note)}</p>}
       {!part && <p>{(info.kind && BOUGHT[info.kind]) ?? 'Not in the cut list.'}</p>}
       {part && (
         <footer>

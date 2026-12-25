@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
+import { formatBoth, otherLength, sizeLines, sizeText } from '../lib/bothUnits';
 import { Tooltip } from './Tooltip';
 import { Scissors, Plus, Trash2, AlertTriangle, AlertCircle, Download, Save } from 'lucide-react';
 import type { CutListItem } from '../types/project';
@@ -46,7 +47,7 @@ const PRESETS: Record<LengthUnit, { label: string; length: string; width: string
 const DEFAULT_KERF: Record<LengthUnit, string> = { in: '0.125', mm: '3.2' };
 
 function formatterFor(units: LengthUnit): (inches: number) => string {
-  return units === 'mm' ? fmtMm : fmtDim;
+  return units === 'mm' ? inches => formatBoth(inches, 'mm') : inches => `${fmtDim(inches)} (${fmtMm(inches)})`;
 }
 
 /** Converts a typed size to the given unit, leaving text that isn't a length untouched. */
@@ -93,7 +94,7 @@ function layoutToSvgBlock(
 
   const titleParts = [
     `Sheet ${sheetNumber} of ${totalSheets}`,
-    `${fmtDim(sheetLength)} × ${fmtDim(sheetWidth)}`,
+    `${sizeText(fmtDim(sheetLength), fmtDim(sheetWidth))}`,
     `Yield: ${(100 - wastePercent).toFixed(1)}%`,
     stockLabel,
   ].filter(Boolean).join('  ·  ');
@@ -111,7 +112,7 @@ function layoutToSvgBlock(
     const textAvailPx = isPortrait ? pxH : pxW;
     const maxChars = Math.max(3, Math.floor(textAvailPx / 6.5));
     const label = p.partName.length > maxChars ? p.partName.slice(0, maxChars - 1) + '…' : p.partName;
-    const dimLabel = `${fmtDim(p.length)} × ${fmtDim(p.width)}`;
+    const dims = sizeLines(fmtDim(p.length), fmtDim(p.width));
     const showDims = Math.max(pxW, pxH) >= 40 && Math.min(pxW, pxH) >= 18;
     const shortSide = Math.min(p.length, p.width);
     const partFontSz = Math.min(9 / scale, shortSide * 0.25).toFixed(4);
@@ -125,7 +126,7 @@ function layoutToSvgBlock(
       <defs><clipPath id="${clipId}"><rect x="${p.x + 0.5}" y="${p.y + 0.5}" width="${p.length - 1}" height="${p.width - 1}"/></clipPath></defs>
       <g clip-path="url(#${clipId})">
         <text x="${cx}" y="${cy - vOff}" text-anchor="middle" dominant-baseline="middle" font-size="${partFontSz}" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-weight="600" letter-spacing="0.02em" fill="#15332E"${rotAttr}>${esc(label)}</text>
-        ${showDims ? `<text x="${cx}" y="${cy + vOff}" text-anchor="middle" dominant-baseline="middle" font-size="${dimFontSz}" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" fill="#58716B"${rotAttr}>${esc(dimLabel)}</text>` : ''}
+        ${showDims ? `<text x="${cx}" y="${cy + vOff}" text-anchor="middle" dominant-baseline="middle" font-size="${dimFontSz}" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" fill="#58716B"${rotAttr}>${esc(dims.main)}${dims.other ? `<tspan x="${cx}" dy="1.15em">${esc(dims.other)}</tspan>` : ''}</text>` : ''}
       </g>`;
 
     return `<g><rect x="${p.x}" y="${p.y}" width="${p.length}" height="${p.width}" fill="${fill}" stroke="#15332E" stroke-opacity="0.22" stroke-width="${sw}" rx="0.15"/>${textBlock}</g>`;
@@ -262,6 +263,11 @@ export default function CutPlanOptimizer({ cutList, projectId, units = 'in', def
 
   const formatDim = formatterFor(units);
   const unitLabel = units === 'mm' ? 'mm' : 'in';
+  /** What was typed, in the other unit, under its field. */
+  const otherSize = (typed: string) => {
+    const inches = parseLength(typed, units);
+    return inches ? <small className="shelf-other-unit">{otherLength(inches, units)}</small> : null;
+  };
 
   const FIELD_FOR: Record<keyof StockRow, StockField | null> = {
     id: null, lengthStr: 'length', widthStr: 'width', thicknessStr: 'thickness', qtyStr: 'qty', label: null,
@@ -386,29 +392,38 @@ export default function CutPlanOptimizer({ cutList, projectId, units = 'in', def
         <div className="cut-plan-stock-rows">
           {stockRows.map((row, index) => (
             <div key={row.id} className="cut-plan-stock-row">
-              <input
-                value={row.lengthStr}
-                onChange={e => updateRow(row.id, { lengthStr: e.target.value })}
-                placeholder={units === 'mm' ? 'e.g. 2440' : 'e.g. 96'}
-                {...invalidProps(index, 'length')}
-                aria-label={units === 'mm' ? 'Stock length in millimeters' : 'Stock length in inches'}
-              />
+              <div>
+                <input
+                  value={row.lengthStr}
+                  onChange={e => updateRow(row.id, { lengthStr: e.target.value })}
+                  placeholder={units === 'mm' ? 'e.g. 2440' : 'e.g. 96'}
+                  {...invalidProps(index, 'length')}
+                  aria-label={units === 'mm' ? 'Stock length in millimeters' : 'Stock length in inches'}
+                />
+                {otherSize(row.lengthStr)}
+              </div>
               <span style={{ textAlign: 'center', color: 'var(--color-muted)', fontWeight: 500 }}>×</span>
-              <input
-                value={row.widthStr}
-                onChange={e => updateRow(row.id, { widthStr: e.target.value })}
-                placeholder={units === 'mm' ? 'e.g. 1220' : 'e.g. 48'}
-                {...invalidProps(index, 'width')}
-                aria-label={units === 'mm' ? 'Stock width in millimeters' : 'Stock width in inches'}
-              />
+              <div>
+                <input
+                  value={row.widthStr}
+                  onChange={e => updateRow(row.id, { widthStr: e.target.value })}
+                  placeholder={units === 'mm' ? 'e.g. 1220' : 'e.g. 48'}
+                  {...invalidProps(index, 'width')}
+                  aria-label={units === 'mm' ? 'Stock width in millimeters' : 'Stock width in inches'}
+                />
+                {otherSize(row.widthStr)}
+              </div>
               <span style={{ textAlign: 'center', color: 'var(--color-muted)', fontWeight: 500 }}>×</span>
-              <input
-                value={row.thicknessStr}
-                onChange={e => updateRow(row.id, { thicknessStr: e.target.value })}
-                placeholder={units === 'mm' ? 'any, e.g. 18' : 'any, e.g. 3/4'}
-                {...invalidProps(index, 'thickness')}
-                aria-label="Stock thickness"
-              />
+              <div>
+                <input
+                  value={row.thicknessStr}
+                  onChange={e => updateRow(row.id, { thicknessStr: e.target.value })}
+                  placeholder={units === 'mm' ? 'any, e.g. 18' : 'any, e.g. 3/4'}
+                  {...invalidProps(index, 'thickness')}
+                  aria-label="Stock thickness"
+                />
+                {otherSize(row.thicknessStr)}
+              </div>
               <input
                 type="number" min={1}
                 value={row.qtyStr}
@@ -458,7 +473,7 @@ export default function CutPlanOptimizer({ cutList, projectId, units = 'in', def
       {/* Kerf + Generate */}
       <div className="cut-plan-actions">
         <div className="cut-plan-kerf">
-          <Tooltip content={units === 'mm' ? 'Blade width lost per cut — typically 3.2 mm for a table saw' : 'Blade width lost per cut — typically 1/8" for a table saw'} placement="top">
+          <Tooltip content={units === 'mm' ? 'Blade width lost per cut — typically 3.2 mm (1/8") for a table saw' : 'Blade width lost per cut — typically 1/8" (3.2 mm) for a table saw'} placement="top">
             <label>
               Saw kerf
               <input
@@ -471,6 +486,7 @@ export default function CutPlanOptimizer({ cutList, projectId, units = 'in', def
                 {...invalidProps(null, 'kerf')}
               />
               <span>{units === 'mm' ? 'mm' : 'inches'}</span>
+              {otherSize(kerfStr)}
             </label>
           </Tooltip>
         </div>
@@ -624,8 +640,8 @@ function UnplacedMessage({
         </>
       );
     case 'too-large': {
-      const sizes = [...new Set(stocks.map(s => `${formatDim(s.length)} × ${formatDim(s.width)}`))];
-      const big = group.largest ? `${formatDim(group.largest.length)} × ${formatDim(group.largest.width)}` : '';
+      const sizes = [...new Set(stocks.map(s => `${sizeText(formatDim(s.length), formatDim(s.width))}`))];
+      const big = group.largest ? `${sizeText(formatDim(group.largest.length), formatDim(group.largest.width))}` : '';
       return (
         <>
           <strong>{count} left off — bigger than every matching sheet.</strong>{' '}

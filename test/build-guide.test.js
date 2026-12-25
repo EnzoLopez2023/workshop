@@ -57,7 +57,7 @@ test('instructions carry the real measurements in the chosen unit', () => {
   assert.match(text(inch.steps.find(s => s.id === 'cleat')), /top point .* above where the bottom/);
   const metric = guide({ thickness: 18 / 25.4, bayWidth: 400 / 25.4 }, 'mm');
   assert.match(text(metric.steps.find(s => s.id === 'dividers')), /400 mm/);
-  assert.match(text(metric.steps.find(s => s.id === 'overview')), /full sheets of 18 mm \(2440 mm × 1220 mm\)/);
+  assert.match(text(metric.steps.find(s => s.id === 'overview')), /full sheets of 18 mm \(23\/32"\) — each 2440 mm × 1220 mm \(96 1\/16" × 48 1\/32"\)/);
   assert.ok(metric.steps.find(s => s.id === 'cut').parts.every(p => / mm × .* mm$/.test(p.size)));
 });
 
@@ -119,7 +119,7 @@ test('the guide states the bay height and asks for it to be checked during assem
 
   // Millimeters too.
   const metric = guide({ thickness: 18 / 25.4, bayWidth: 400 / 25.4, height: (1800 + 36 + 76.2) / 25.4 }, 'mm');
-  assert.match(metric.steps[0].summary, /Each bay is 400 mm wide with shelf openings/);
+  assert.match(metric.steps[0].summary, /Each bay is 400 mm \(15 3\/4"\) wide with shelf openings/);
 });
 
 test('the guide gives the opening height: in the overview, per bay, and as the spacer size', () => {

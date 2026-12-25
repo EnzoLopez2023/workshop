@@ -1,3 +1,4 @@
+import { sizeLines, sizeText } from '../lib/bothUnits';
 import type { SheetLayout } from '../lib/cutPlan';
 import { PALETTE, fmtDim } from '../lib/cutPlan';
 
@@ -24,7 +25,7 @@ export default function CutPlanSheet({ layout, sheetNumber, totalSheets, colorMa
 
   const headerParts = [
     `Sheet ${sheetNumber} of ${totalSheets}`,
-    `${formatDim(sheetLength)} × ${formatDim(sheetWidth)}`,
+    `${sizeText(formatDim(sheetLength), formatDim(sheetWidth))}`,
     `Yield: ${(100 - wastePercent).toFixed(1)}%`,
   ];
   if (stockLabel) headerParts.push(stockLabel);
@@ -66,7 +67,7 @@ export default function CutPlanSheet({ layout, sheetNumber, totalSheets, colorMa
           const textAvailPx = isPortrait ? pxH : pxW;
           const maxChars = Math.max(3, Math.floor(textAvailPx / 6.5));
           const label = p.partName.length > maxChars ? p.partName.slice(0, maxChars - 1) + '…' : p.partName;
-          const dimLabel = `${formatDim(p.length)} × ${formatDim(p.width)}`;
+          const dims = sizeLines(formatDim(p.length), formatDim(p.width));
 
           const showDims = Math.max(pxW, pxH) >= 40 && Math.min(pxW, pxH) >= 18;
 
@@ -118,7 +119,8 @@ export default function CutPlanSheet({ layout, sheetNumber, totalSheets, colorMa
                       fill="#58716B"
                       transform={isPortrait ? rot : undefined}
                     >
-                      {dimLabel}
+                      {dims.main}
+                      {dims.other && <tspan x={cx} dy="1.15em">{dims.other}</tspan>}
                     </text>
                   )}
                 </g>

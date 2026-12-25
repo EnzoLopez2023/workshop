@@ -5,6 +5,7 @@ import {
   ArrowLeft, Pencil, Clock, Layers, DollarSign, Gauge, Trash2, ExternalLink, FileText, X, Scissors,
   BookOpen, Droplets, Link2, Plus, Camera, ChevronUp, LayoutTemplate, Printer, Download, Check, Hammer, Box, Rows3, Archive,
 } from 'lucide-react';
+import { formatBoth, inchText, sizeText, withBothUnits } from '../lib/bothUnits';
 import CutPlanOptimizer from '../components/CutPlanOptimizer';
 import {
   getProject, imageUrl, deleteProject,
@@ -14,7 +15,7 @@ import {
   listProjects, togglePurchased as apiTogglePurchased,
   saveAsTemplate, getShelfDesign, getDrawerDesign, getBuildProgress, saveBuildProgress,
 } from '../services/api';
-import { buildShelfPlan, formatLength, readSavedShelfDesign, shelfSolids, type SavedShelfDesign } from '../lib/shelving';
+import { buildShelfPlan, fmtMm, parseLength, readSavedShelfDesign, shelfSolids, type SavedShelfDesign } from '../lib/shelving';
 import { baseDescription, buildDrawerPlan, deskSolids, finishColors, readSavedDrawerDesign, type SavedDrawerDesign } from '../lib/drawerUnit';
 
 const ShelfViewer3D = lazy(() => import('../components/ShelfViewer3D'));
@@ -802,7 +803,7 @@ function ProjectShelfPreview({ projectId, projectTitle }: { projectId: number; p
   if (!design || !preview) return null;
   const { plan, solids } = preview;
   const { config, units } = design;
-  const f = (inches: number) => formatLength(inches, units);
+  const f = (inches: number) => formatBoth(inches, units);
   const summary = `${f(plan.overallWidth)} wide × ${f(plan.overallHeight)} tall × ${f(plan.sideDepth)} deep`;
   const mounting = config.mounting === 'wall' ? (config.frenchCleat ? 'wall mount, French cleat' : 'wall mount') : 'floor unit';
   const fixed = plan.bays.reduce((sum, b) => sum + b.shelfYs.length, 0);
@@ -899,14 +900,14 @@ function ProjectDrawerPreview({ projectId, projectTitle }: { projectId: number; 
   if (!design || !preview) return null;
   const { plan, solids } = preview;
   const { config, units } = design;
-  const f = (inches: number) => formatLength(inches, units);
+  const f = (inches: number) => formatBoth(inches, units);
   const n = plan.drawers.filter(d => !d.open).length;
   const summary = `${f(plan.overallWidth)} wide × ${f(plan.overallHeight)} tall × ${f(plan.overallDepth)} deep`;
   const base = baseDescription(config, plan);
   const pull = !config.pull.enabled ? 'no finger pulls'
     : config.pull.shape === 'handhole' ? 'hand holes'
       : `${config.pull.shape === 'arc' ? 'arc' : config.pull.shape === 'wide' ? 'wide' : 'slot'} finger pulls`;
-  const deskText = plan.desk ? ` · desk ${f(plan.desk.width)} × ${f(plan.desk.depth)} on ${plan.unitCount} unit${plan.unitCount === 1 ? '' : 's'}` : '';
+  const deskText = plan.desk ? ` · desk ${sizeText(f(plan.desk.width), f(plan.desk.depth))} on ${plan.unitCount} unit${plan.unitCount === 1 ? '' : 's'}` : '';
 
   return (
     <>
@@ -1032,8 +1033,13 @@ function formatMoney(n: number) {
 }
 
 function formatDims(l: string | null, w: string | null, t: string | null) {
-  const parts = [l, w, t].filter(Boolean);
-  return parts.length > 0 ? parts.join(' × ') : '—';
+  const parts = [l, w, t].filter((x): x is string => !!x);
+  if (parts.length === 0) return '—';
+  // Saved sizes are typed text, inches unless they say otherwise. Anything unreadable shows as typed.
+  const inches = parts.map(x => parseLength(x, 'in'));
+  if (inches.some(x => x === null)) return withBothUnits(parts.join(' × '));
+  const metric = parts.every(x => /(mm|cm|m)\s*$/i.test(x));
+  return `${parts.join(' × ')} (${metric ? inches.map(x => inchText(x!)).join(' × ') : `${inches.map(x => fmtMm(x!).replace(' mm', '')).join(' × ')} mm`})`;
 }
 
 function escHtml(s: string) {

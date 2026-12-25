@@ -2,6 +2,7 @@
 // in the 3D view, with optional grain/face hints and a rip-first order.
 
 import { useEffect, useRef, useState } from 'react';
+import { withBothUnits } from '../lib/bothUnits';
 import { partHint, ripOrder } from '../lib/cutListHints';
 
 interface CutPart {
@@ -16,6 +17,7 @@ interface CutPart {
 export default function CutListTable({ parts, fmt, otherUnit, onPick, selected }: {
   parts: CutPart[];
   fmt: (inches: number) => string;
+  /** The same size in the other unit, under it. */
   otherUnit: (inches: number) => string;
   onPick?: (name: string) => void;
   /** A part to mark and scroll to, such as the one picked in the 3D view. */
@@ -54,12 +56,12 @@ export default function CutListTable({ parts, fmt, otherUnit, onPick, selected }
                   className={[onPick && 'is-clickable', p.name === selected && 'is-selected'].filter(Boolean).join(' ') || undefined} onClick={onPick ? () => onPick(p.name) : undefined} title={onPick ? 'Show this part in the 3D view' : undefined}>
                   <th scope="row">{p.name}</th>
                   <td>{p.qty}</td>
-                  <td title={otherUnit(p.length)}>{fmt(p.length)}</td>
-                  <td title={otherUnit(p.width)}>{fmt(p.width)}</td>
-                  <td title={otherUnit(p.thickness)}>{fmt(p.thickness)}</td>
+                  <td>{fmt(p.length)}<span className="shelf-guide-metric">{otherUnit(p.length)}</span></td>
+                  <td>{fmt(p.width)}<span className="shelf-guide-metric">{otherUnit(p.width)}</span></td>
+                  <td>{fmt(p.thickness)}<span className="shelf-guide-metric">{otherUnit(p.thickness)}</span></td>
                   {hint && <td className="is-muted">{hint.grain}</td>}
                   {hint && <td className="is-muted">{hint.face}</td>}
-                  <td className="is-muted">{p.note}</td>
+                  <td className="is-muted">{p.note && withBothUnits(p.note)}</td>
                 </tr>
               );
             })}

@@ -4,10 +4,11 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { Download } from 'lucide-react';
+import { formatBoth, sizeText, withBothUnits } from '../lib/bothUnits';
 import { Button, SegmentedControl } from './ui';
 import type { GuideSheets } from '../lib/buildGuide';
 import { fileName, partDxf, partSvg, sheetDxf, sheetSvg, type PartFace } from '../lib/shelfExport';
-import { formatLength, type LengthUnit } from '../lib/shelving';
+import { type LengthUnit } from '../lib/shelving';
 import {
   BENCHPILOT_REACH, DEFAULT_PASS_THROUGH_BIT, OTHER_FEED, PASS_THROUGH_BITS, passThroughStatus,
   type BenchPilotFeed, type BenchPilotMount, type PassThroughStatus,
@@ -99,7 +100,7 @@ interface Props {
 }
 
 export default function CncExport({ faces, sheetGroups, units, prefix, summary, pocketLegend, guideLegend, sheetNote, children }: Props) {
-  const f = (inches: number) => formatLength(inches, units);
+  const f = (inches: number) => formatBoth(inches, units);
   const first = sheetGroups[0]?.sheets;
   const [bench, setBench] = useBenchPilot();
   const reach = BENCHPILOT_REACH[bench.mount];
@@ -127,7 +128,7 @@ export default function CncExport({ faces, sheetGroups, units, prefix, summary, 
       <div className="shelf-export-group">
         <h3>Whole sheets <small>for a CNC router</small></h3>
         <p>
-          Laid out like the sheet layout ({first?.sheetSize}, {first?.kerf} kerf), every part with its face-up joinery.
+          Laid out like the sheet layout ({withBothUnits(`${first?.sheetSize ?? ''}, ${first?.kerf ?? ''} kerf`)}), every part with its face-up joinery.
           DXF layers are named by cut and depth — <code>OUTSIDE_…</code>, <code>POCKET_…</code>, <code>DRILL_…</code> — to map to toolpaths.
         </p>
         <ul className="shelf-export-sheets">
@@ -174,7 +175,7 @@ export default function CncExport({ faces, sheetGroups, units, prefix, summary, 
               <div className="form-field">
                 <span className="form-field-label">BenchPilot on the</span>
                 <SegmentedControl label="BenchPilot mount" value={bench.mount} options={MOUNT_OPTIONS} onChange={mount => setBench({ mount })} />
-                <small>Cut area about {f(reach.width)} × {f(reach.depth)}</small>
+                <small>Cut area about {sizeText(f(reach.width), f(reach.depth))}</small>
               </div>
               <div className="form-field">
                 <span className="form-field-label">Feed long parts</span>
@@ -213,14 +214,14 @@ export default function CncExport({ faces, sheetGroups, units, prefix, summary, 
                         <span>
                           {label}
                           {face.material === 'solid' && <span className="shelf-optional"> solid wood</span>}
-                          <small>{face.orientation}</small>
+                          <small>{withBothUnits(face.orientation)}</small>
                           {status && (
                             <small className={`shelf-export-pass is-${status.kind}`}>{statusText(status)}</small>
                           )}
                         </span>
                       </span>
                     </th>
-                    <td>{f(face.length)} × {f(face.width)} × {f(face.thickness)}</td>
+                    <td>{sizeText(f(face.length), f(face.width), f(face.thickness))}</td>
                     <td className="is-muted">{summary(face)}</td>
                     <td>
                       <span className="shelf-export-buttons">

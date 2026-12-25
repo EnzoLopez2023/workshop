@@ -4,6 +4,7 @@ import { createContext, useContext, useState } from 'react';
 import { AlertCircle, AlertTriangle, ChevronDown, ChevronRight, Lock, Minus, Plus } from 'lucide-react';
 import { autoUpdate, flip, FloatingPortal, offset, shift, useDismiss, useFloating, useFocus, useHover, useInteractions, useRole } from '@floating-ui/react';
 import { IconButton } from './ui';
+import { otherLength, splitBoth, withBothUnits } from '../lib/bothUnits';
 import { lengthToField, parseLength, type LengthUnit } from '../lib/shelving';
 
 // ── Controls ──────────────────────────────────────────────────────────────────
@@ -20,9 +21,11 @@ export function LengthField({
   disabled?: boolean;
   placeholder?: string;
 }) {
+  const inches = error || !value.trim() ? null : parseLength(value, unit);
+  const tip = hint && withBothUnits(hint);
   return (
-    <label className="form-field" title={hint}>
-      <span className="form-field-label">{label}</span>
+    <label className="form-field" title={tip}>
+      <span className="form-field-label">{label}{inches !== null && <small className="shelf-other-unit">{otherLength(inches, unit)}</small>}</span>
       <span className="shelf-inch-input">
         <input
           value={value}
@@ -34,7 +37,7 @@ export function LengthField({
         />
         <span aria-hidden="true">{unit}</span>
       </span>
-      {error ? <small className="shelf-field-error">{error}</small> : hint && <small>{hint}</small>}
+      {error ? <small className="shelf-field-error">{error}</small> : tip && <small>{tip}</small>}
     </label>
   );
 }
@@ -77,7 +80,8 @@ export function Toggle({
   /** Why it can't be turned on right now; makes it disabled and explains on hover or focus. */
   disabledReason?: string;
 }) {
-  const reason = disabledReason || undefined;
+  const reason = disabledReason ? withBothUnits(disabledReason) : undefined;
+  const tip = hint && withBothUnits(hint);
   const [open, setOpen] = useState(false);
   const { refs, floatingStyles, context } = useFloating({
     open: open && !!reason,
@@ -96,7 +100,7 @@ export function Toggle({
       <label
         ref={refs.setReference}
         className={`shelf-toggle${reason ? ' is-blocked' : ''}`}
-        title={hint}
+        title={tip}
         // A disabled checkbox can't take focus, so the label does, to reach the reason by keyboard.
         tabIndex={reason ? 0 : undefined}
         {...(reason ? getReferenceProps() : {})}
@@ -107,7 +111,7 @@ export function Toggle({
             {label}
             {reason && <Lock size={12} aria-hidden="true" className="shelf-toggle-lock" />}
           </span>
-          {hint && <small>{hint}</small>}
+          {tip && <small>{tip}</small>}
         </span>
       </label>
       {open && reason && (
@@ -162,7 +166,7 @@ export function ThicknessSelect({ units, presets, label, value, error, placehold
   const selected = custom ? CUSTOM_CHOICE : same ? '' : match!;
   return (
     <>
-      <label className="form-field" title={hint}>
+      <label className="form-field" title={hint && withBothUnits(hint)}>
         <span className="form-field-label">{label}</span>
         <select
           value={selected}
@@ -174,7 +178,7 @@ export function ThicknessSelect({ units, presets, label, value, error, placehold
           }}
         >
           {sameAsCase && <option value="">{placeholder ?? 'Same as case'}</option>}
-          {presets.map(preset => <option key={preset} value={preset}>{preset}</option>)}
+          {presets.map(preset => <option key={preset} value={preset}>{withBothUnits(preset)}</option>)}
           <option value={CUSTOM_CHOICE}>Custom…</option>
         </select>
       </label>
@@ -218,33 +222,43 @@ export function IssuesPanel({ errors, warnings, fieldErrors, onJump }: {
           {fields.map(m => (
             <li key={m}><button type="button" className="issue-jump" onClick={() => jump(m)} title="Go to this setting">{m}</button></li>
           ))}
-          {errors.map(e => <li key={e}>{e}</li>)}
+          {errors.map(e => <li key={e}>{withBothUnits(e)}</li>)}
         </ul>
       )}
-      {warnings.length > 0 && <ul className="builder-notes" role="status">{warnings.map(w => <li key={w}>{w}</li>)}</ul>}
+      {warnings.length > 0 && <ul className="builder-notes" role="status">{warnings.map(w => <li key={w}>{withBothUnits(w)}</li>)}</ul>}
     </details>
   );
 }
 
+/** A dual length on two lines, the other unit small underneath. */
+export function BothUnits({ text }: { text: string }) {
+  const { main, other } = splitBoth(text);
+  return <span className="both-units">{main}{other && <small className="shelf-other-unit">{other}</small>}</span>;
+}
+
 export function Stat({ label, value, accent = false }: { label: string; value: string; accent?: boolean }) {
+  const { main, other } = splitBoth(value);
   return (
     <div className={accent ? 'is-accent' : undefined}>
       <dt>{label}</dt>
-      <dd>{value}</dd>
+      <dd>{main}{other && <small className="shelf-other-unit">{other}</small>}</dd>
     </div>
   );
 }
 
 // ── Drawing dimensions ──────────────────────────────────────────────────────
 
+/** A dimension's two units sit either side of its line: the design's own unit, then the other, smaller. */
 export function DimH({ x1, x2, y, label, fs }: { x1: number; x2: number; y: number; label: string; fs: number }) {
   const tick = fs * 0.5;
+  const { main, other } = splitBoth(label);
   return (
     <g className="shelf-dim">
       <line x1={x1} y1={y} x2={x2} y2={y} />
       <line x1={x1} y1={y - tick} x2={x1} y2={y + tick} />
       <line x1={x2} y1={y - tick} x2={x2} y2={y + tick} />
-      <text className="shelf-dim-text" x={(x1 + x2) / 2} y={y - tick * 0.6} fontSize={fs} textAnchor="middle">{label}</text>
+      <text className="shelf-dim-text" x={(x1 + x2) / 2} y={y - tick * 0.6} fontSize={fs} textAnchor="middle">{main}</text>
+      {other && <text className="shelf-dim-text is-other" x={(x1 + x2) / 2} y={y + fs * 0.95} fontSize={fs * 0.8} textAnchor="middle">{other}</text>}
     </g>
   );
 }
@@ -252,12 +266,25 @@ export function DimH({ x1, x2, y, label, fs }: { x1: number; x2: number; y: numb
 export function DimV({ y1, y2, x, label, fs }: { y1: number; y2: number; x: number; label: string; fs: number }) {
   const tick = fs * 0.5;
   const cy = (y1 + y2) / 2;
+  const { main, other } = splitBoth(label);
+  // Turned text would run past a short span, so there both units sit level beside the line.
+  const span = Math.abs(y2 - y1);
+  const level = span < Math.max(main.length, (other?.length ?? 0) * 0.8) * fs * 0.62;
+  const levelFs = Math.min(fs, span / (other ? 1.95 : 1.1));
   return (
     <g className="shelf-dim">
       <line x1={x} y1={y1} x2={x} y2={y2} />
       <line x1={x - tick} y1={y1} x2={x + tick} y2={y1} />
       <line x1={x - tick} y1={y2} x2={x + tick} y2={y2} />
-      <text className="shelf-dim-text" x={x + tick * 0.8} y={cy} fontSize={fs} transform={`rotate(90 ${x + tick * 0.8} ${cy})`} textAnchor="middle">{label}</text>
+      {level ? (
+        <text className="shelf-dim-text" x={x + tick * 1.4} y={cy + levelFs * (other ? -0.1 : 0.35)} fontSize={levelFs}>
+          {main}
+          {other && <tspan className="is-other" x={x + tick * 1.4} dy="1.1em" fontSize={levelFs * 0.8}>{other}</tspan>}
+        </text>
+      ) : <>
+      <text className="shelf-dim-text" x={x + tick * 0.8} y={cy} fontSize={fs} transform={`rotate(90 ${x + tick * 0.8} ${cy})`} textAnchor="middle">{main}</text>
+      {other && <text className="shelf-dim-text is-other" x={x - fs * 0.95} y={cy} fontSize={fs * 0.8} transform={`rotate(90 ${x - fs * 0.95} ${cy})`} textAnchor="middle">{other}</text>}
+      </>}
     </g>
   );
 }

@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
+import { formatBoth } from '../lib/bothUnits';
 import BuildGuideView from './BuildGuideView';
 import { buildGuideSteps, describeOpenings } from '../lib/buildGuide';
-import { formatLength, type LengthUnit, type ShelfConfig, type ShelfPlan } from '../lib/shelving';
+import { type LengthUnit, type ShelfConfig, type ShelfPlan } from '../lib/shelving';
 
 interface Props {
   plan: ShelfPlan;
@@ -15,7 +16,7 @@ interface Props {
 
 export default function ShelfBuildGuide({ plan, config, units, progress, title = 'Shelving unit' }: Props) {
   const guide = useMemo(() => buildGuideSteps(plan, config, units), [plan, config, units]);
-  const f = (inches: number) => formatLength(inches, units);
+  const f = (inches: number) => formatBoth(inches, units);
   const subtitle = `${f(plan.overallWidth)} wide × ${f(plan.overallHeight)} tall × ${f(plan.sideDepth)} deep · `
     + `${plan.bays.length} bay${plan.bays.length === 1 ? '' : 's'}, each ${f(config.bayWidth)} wide with ${describeOpenings(plan, f).phrase}`
     + ` · ${f(config.thickness)} plywood`;

@@ -301,7 +301,7 @@ export function boxJointDetail(config: DrawerConfig, f: (inches: number) => stri
     text(ax(b + reach / 2 + 0.1), az(b) - 8, 'box front', 'middle', 12, 600);
     dim(ax(0), az(L) - 18, ax(b), az(L) - 18, f(b), 'above');
     dim(ax(0) - 22, az(b), ax(0) - 22, az(0), f(b), 'left');
-    text(ax(L), az(0) + 40, 'front of the drawer ↓', 'end', 11, 400, '#58716b');
+    text(ax(L), az(0) + 54, 'front of the drawer ↓', 'end', 11, 400, '#58716b');
   } else {
   // The side, with the rabbet out of its inside face, and the box front sitting in it.
   poly([[ax(0), az(0)], [ax(b - r), az(0)], [ax(b - r), az(b)], [ax(b), az(b)], [ax(b), az(L)], [ax(0), az(L)]], wood);
@@ -315,7 +315,7 @@ export function boxJointDetail(config: DrawerConfig, f: (inches: number) => stri
   dim(ax(0), az(L) - 18, ax(b), az(L) - 18, f(b), 'above');
   dim(ax(b - r), az(0) + 20, ax(b), az(0) + 20, `${f(r)} deep`, 'below');
   dim(ax(0) - 22, az(b), ax(0) - 22, az(0), `${f(b)} wide`, 'left');
-  text(ax(L), az(0) + 40, 'front of the drawer ↓', 'end', 11, 400, '#58716b');
+  text(ax(L), az(0) + 54, 'front of the drawer ↓', 'end', 11, 400, '#58716b');
   }
   const panelAWidth = ax(L) + 40;
 

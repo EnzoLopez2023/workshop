@@ -3,11 +3,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DoorOpen, Plus, Save, Trash2 } from 'lucide-react';
+import { formatBoth } from '../lib/bothUnits';
 import { Button, IconButton, SegmentedControl } from './ui';
 import { LengthField, Toggle } from './builderControls';
 import RoomPlan from './RoomPlan';
 import { useWorkbenchTop } from './useWorkbenchTop';
-import { formatLength, lengthToField, parseLength, type LengthUnit } from '../lib/shelving';
+import { lengthToField, parseLength, type LengthUnit } from '../lib/shelving';
 import {
   OPENING_LABELS, WALLS, WALL_LABELS, defaultRoom, newOpening, roomProblems,
   type OpeningKind, type Room, type RoomOpening, type Wall,
@@ -94,7 +95,7 @@ export default function RoomEditor({ room, readOnly, saving, onSave, onRemove }:
   }, [selectedOpening]);
 
   const result = useMemo(() => (form ? fromForm(form) : null), [form]);
-  const fmt = (inches: number) => formatLength(inches, form?.units ?? 'in');
+  const fmt = (inches: number) => formatBoth(inches, form?.units ?? 'in');
   const problems = result ? [...result.missing, ...(result.room ? roomProblems(result.room, fmt) : [])] : [];
   const dirty = useMemo(() => {
     if (!result?.room) return true;
@@ -240,7 +241,7 @@ export default function RoomEditor({ room, readOnly, saving, onSave, onRemove }:
         )}
         {result?.room && result.room.openings.length > 0 && (
           <p className="builtin-hint">
-            {readOnly ? 'Select a window, door or closet to see its settings.' : 'Drag a window, door or closet along its wall, or select it and use the arrow keys (Shift for 12″).'}
+            {readOnly ? 'Select a window, door or closet to see its settings.' : 'Drag a window, door or closet along its wall, or select it and use the arrow keys (Shift for 12″, 305 mm).'}
           </p>
         )}
         {problems.length > 0 && (

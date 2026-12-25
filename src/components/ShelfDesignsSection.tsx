@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Archive, Lock, Pencil, Plus, Rows3, Trash2 } from 'lucide-react';
+import { formatBoth, sizeText } from '../lib/bothUnits';
 import { Button, SectionRail } from './ui';
 import { deleteLibraryDrawerDesign, deleteLibraryShelfDesign, listLibraryDrawerDesigns, listLibraryShelfDesigns } from '../services/api';
 import { isDemoMode } from '../demo/demoMode';
-import { buildShelfPlan, formatLength, readSavedShelfDesign } from '../lib/shelving';
+import { buildShelfPlan, readSavedShelfDesign } from '../lib/shelving';
 import { designThumbnailSvg, thumbnailDataUrl } from '../lib/shelfTemplates';
 import { BASE_LABELS, buildDrawerPlan, readSavedDrawerDesign } from '../lib/drawerUnit';
 import { drawerThumbnailDataUrl } from '../lib/drawerTemplates';
@@ -23,11 +24,11 @@ function describeShelf(entry: LibraryShelfDesign): Described {
   if (!saved) return null;
   const plan = buildShelfPlan(saved.config);
   if (plan.errors.length) return null;
-  const f = (inches: number) => formatLength(inches, saved.units);
+  const f = (inches: number) => formatBoth(inches, saved.units);
   const bays = plan.bays.length;
   return {
     thumb: thumbnailDataUrl(designThumbnailSvg(plan, saved.config.thickness)),
-    summary: `${f(plan.overallWidth)} × ${f(plan.overallHeight)} · ${bays} bay${bays === 1 ? '' : 's'}${plan.doors.length ? ` · ${plan.doors.length} door${plan.doors.length === 1 ? '' : 's'}` : ''}`,
+    summary: `${sizeText(f(plan.overallWidth), f(plan.overallHeight))} · ${bays} bay${bays === 1 ? '' : 's'}${plan.doors.length ? ` · ${plan.doors.length} door${plan.doors.length === 1 ? '' : 's'}` : ''}`,
   };
 }
 
@@ -36,12 +37,12 @@ function describeDrawers(entry: LibraryShelfDesign): Described {
   if (!saved) return null;
   const plan = buildDrawerPlan(saved.config);
   if (plan.errors.length) return null;
-  const f = (inches: number) => formatLength(inches, saved.units);
+  const f = (inches: number) => formatBoth(inches, saved.units);
   const n = plan.drawers.filter(d => !d.open).length;
   const base = saved.config.base !== 'none' && plan.mount === 'floor' ? ` · ${BASE_LABELS[saved.config.base].toLowerCase()}` : '';
   return {
     thumb: drawerThumbnailDataUrl(plan, saved.config.pull, 120, saved.config.finish?.front),
-    summary: `${f(plan.overallWidth)} × ${f(plan.overallHeight)} · ${n} drawer${n === 1 ? '' : 's'}${base}`,
+    summary: `${sizeText(f(plan.overallWidth), f(plan.overallHeight))} · ${n} drawer${n === 1 ? '' : 's'}${base}`,
   };
 }
 

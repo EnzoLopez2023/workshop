@@ -3,8 +3,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle, ArrowLeft, Redo2, Undo2, GitCompare, Focus, Check, ChevronDown, Clipboard, FolderOpen, FolderPlus, LayoutGrid, Library, Loader2, Lock, LockOpen, Printer, RotateCcw, Save, Trash2, X,
 } from 'lucide-react';
+import { formatBoth, otherLength, sizeText, withBothUnits } from '../lib/bothUnits';
 import { Button, PageFrame, SegmentedControl } from '../components/ui';
-import { DimH, DimV, InspectorLockContext, InspectorSection, IssuesPanel, LengthField, Stat, Stepper, ThicknessSelect, Toggle } from '../components/builderControls';
+import { BothUnits, DimH, DimV, InspectorLockContext, InspectorSection, IssuesPanel, LengthField, Stat, Stepper, ThicknessSelect, Toggle } from '../components/builderControls';
 import { pickPartOfSolid, solidLooselyIsPart } from '../lib/partSelection';
 import DrawerPartCard, { partTagText, type PartCardInfo } from '../components/DrawerPartCard';
 import DrawerCountertopFields, { type CountertopValue } from '../components/DrawerCountertopFields';
@@ -806,8 +807,9 @@ export default function DrawerBuilder() {
   formRef.current = form;
   const demo = isDemoMode();
   const units = form.units;
-  const fmt = (inches: number) => formatLength(inches, units);
-  const otherUnit = (inches: number) => formatLength(inches, units === 'mm' ? 'in' : 'mm');
+  const fmt = (inches: number) => formatBoth(inches, units);
+  const oneUnit = (inches: number) => formatLength(inches, units);
+  const otherUnit = (inches: number) => otherLength(inches, units);
 
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(form)); } catch { /* convenience only */ }
@@ -968,7 +970,7 @@ export default function DrawerBuilder() {
   // Sheets the design needs, by plywood thickness, so the cost of a change shows as you make it.
   const sheetSummary = useMemo(() => {
     if (!(plan && valid)) return '';
-    return planSheetsByThickness(sheetParts(plan.parts), units).map(g => `${g.sheets.layouts.length} × ${formatLength(g.thickness, units)}`).join(', ');
+    return planSheetsByThickness(sheetParts(plan.parts), units).map(g => `${g.sheets.layouts.length} × ${formatBoth(g.thickness, units)}`).join(', ');
   }, [plan, valid, units]);
   const [pinned, setPinned] = useState<{ form: FormState; stats: PlanStats } | null>(null);
   const [showCompare, setShowCompare] = useState(false);
@@ -1069,7 +1071,7 @@ export default function DrawerBuilder() {
         console.error('Packet illustrations failed', err);
       }
       const extra = drawerPacketHtml({
-        plan, config, units, jigs: drawerJigs(plan, config, fmt), quantity: quantityLabel,
+        plan, config, units, jigs: drawerJigs(plan, config, oneUnit), quantity: quantityLabel,
         hardware: estimate?.hardware ?? [],
         cost: estimate ? { lines: estimate.estimate.lines, total: estimate.estimate.total } : undefined,
       });
@@ -1499,7 +1501,7 @@ export default function DrawerBuilder() {
     if (!plan) return;
     const lines = [
       ['Part', 'Qty', 'Length', 'Width', 'Thickness', 'Notes'].join('\t'),
-      ...plan.parts.map(p => [p.name, p.qty, fmt(p.length), fmt(p.width), fmt(p.thickness), p.note ?? ''].join('\t')),
+      ...plan.parts.map(p => [p.name, p.qty, fmt(p.length), fmt(p.width), fmt(p.thickness), withBothUnits(p.note ?? '')].join('\t')),
     ];
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
@@ -1893,7 +1895,7 @@ export default function DrawerBuilder() {
                         {thumb && <img src={drawerThumbnailDataUrl(thumb.plan, thumb.pull, 72)} alt="" />}
                         <span>
                           <strong>{t.name}</strong>
-                          <small>{thumb ? `${fmt(thumb.plan.overallWidth)} × ${fmt(thumb.plan.overallHeight)}` : ''}</small>
+                          <small>{thumb ? `${sizeText(fmt(thumb.plan.overallWidth), fmt(thumb.plan.overallHeight))}` : ''}</small>
                         </span>
                       </button>
                     </li>
@@ -1918,7 +1920,7 @@ export default function DrawerBuilder() {
                             {p && saved && p.errors.length === 0 && <img src={drawerThumbnailDataUrl(p, saved.config.pull, 72, saved.config.finish?.front)} alt="" />}
                             <span>
                               <strong>{entry.name}</strong>
-                              <small>{p ? `${formatLength(p.overallWidth, saved!.units)} × ${formatLength(p.overallHeight, saved!.units)}` : 'Can’t be read'}</small>
+                              <small>{p ? `${sizeText(formatBoth(p.overallWidth, saved!.units), formatBoth(p.overallHeight, saved!.units))}` : 'Can’t be read'}</small>
                             </span>
                           </button>
                         </li>
@@ -1945,7 +1947,7 @@ export default function DrawerBuilder() {
                 {plan.drawers.map(d => (
                   <button key={d.index} type="button" className={`wb-tree-part is-pickable${pickedPart === `pos:${d.index}` ? ' is-active' : ''}`} aria-pressed={pickedPart === `pos:${d.index}`}
                     onClick={() => selectDrawer(d.index)}>
-                    <span>{d.label}</span><span className="wb-tree-meta">{d.open ? 'open' : fmt(d.front.height)}</span>
+                    <span>{d.label}</span><span className="wb-tree-meta">{d.open ? 'open' : <BothUnits text={fmt(d.front.height)} />}</span>
                   </button>
                 ))}
                 <div className="wb-tree-label">Parts · {plan.parts.reduce((sum, part) => sum + part.qty, 0)}</div>
@@ -1968,13 +1970,13 @@ export default function DrawerBuilder() {
               <dl className="shelf-summary">
                 {plan.desk?.table ? (
                   <>
-                    <Stat label="Top" value={`${fmt(plan.desk.width)} × ${fmt(plan.desk.depth)}${plan.desk.table.corner ? ` + ${fmt(plan.desk.table.corner.length - plan.desk.depth)} return` : ''}`} />
+                    <Stat label="Top" value={`${sizeText(fmt(plan.desk.width), fmt(plan.desk.depth))}${plan.desk.table.corner ? ` + ${fmt(plan.desk.table.corner.length - plan.desk.depth)} return` : ''}`} />
                     <Stat label="Height" value={fmt(plan.desk.height)} />
                     <Stat label="Room to sit" value={fmt(Math.max(plan.desk.knee, 0))} />
                   </>
                 ) : plan.desk ? (
                   <>
-                    <Stat label="Desk" value={`${fmt(plan.desk.width)} × ${fmt(plan.desk.height)}`} />
+                    <Stat label="Desk" value={`${sizeText(fmt(plan.desk.width), fmt(plan.desk.height))}`} />
                     <Stat label="Units" value={`${plan.unitCount} × ${fmt(plan.overallWidth)}`} />
                     <Stat label="Room to sit" value={fmt(Math.max(plan.desk.knee, 0))} />
                   </>
@@ -2457,7 +2459,7 @@ export default function DrawerBuilder() {
                   <select value={form.pullShape} onChange={e => update({ pullShape: e.target.value as FormState['pullShape'] })}>
                     {PULL_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
-                  <small>{PULL_OPTIONS.find(o => o.value === form.pullShape)?.hint}</small>
+                  <small>{withBothUnits(PULL_OPTIONS.find(o => o.value === form.pullShape)?.hint ?? '')}</small>
                 </label>
                 <div className="shelf-field-grid">
                   {form.pullShape !== 'wide' && (
@@ -2624,7 +2626,7 @@ export default function DrawerBuilder() {
                 <>
                 {plan?.countertop && (
                   <p className="shelf-group-note">
-                    {fmt(plan.countertop.x1 - plan.countertop.x0)} × {fmt(plan.countertop.z1 - plan.countertop.z0)} × {fmt(plan.countertop.y1 - plan.countertop.y0)}, on the {fmt(plan.overallHeight)} cabinet: the surface is {fmt(plan.countertop.y1)} off the floor.
+                    {sizeText(fmt(plan.countertop.x1 - plan.countertop.x0), fmt(plan.countertop.z1 - plan.countertop.z0), fmt(plan.countertop.y1 - plan.countertop.y0))}, on the {fmt(plan.overallHeight)} cabinet: the surface is {fmt(plan.countertop.y1)} off the floor.
                     {plan.topStretchers ? ` Two ${fmt(plan.topStretchers.width)} stretchers replace the top panel.` : ''}
                   </p>
                 )}
@@ -2783,7 +2785,7 @@ export default function DrawerBuilder() {
             <label className="form-field">
               <span className="form-field-label">{spec.brand} slide length</span>
               <select value={form.slideLength} onChange={e => update({ slideLength: e.target.value })}>
-                <option value="auto">Longest that fits{plan && plan.slideLength > 0 && form.slideLength === 'auto' ? ` (${fmt(plan.slideLength)})` : ''}</option>
+                <option value="auto">Longest that fits{plan && plan.slideLength > 0 && form.slideLength === 'auto' ? `: ${fmt(plan.slideLength)}` : ''}</option>
                 {spec.lengths.map(l => <option key={l} value={String(l)}>{fmt(l)}</option>)}
               </select>
               <small>Soft-close, full extension, {spec.undermount ? 'under-mount' : 'side mount'}: {fmt(spec.clearance)} each side, {spec.capacityLb} lb a pair. The drawer box is as deep as the slide.</small>
@@ -2800,7 +2802,7 @@ export default function DrawerBuilder() {
                   <div className="drawer-insert-row" key={i} data-part={`pos:${i}`}>
                     <span className="form-field-label" id={`slide-${i}`}>{drawerLabel(i)}</span>
                     <select aria-labelledby={`slide-${i}`} value={value} onChange={e => setDrawerSlide(i, e.target.value)}>
-                      <option value="">Same as the rest ({fmt(plan.slideLength)})</option>
+                      <option value="">Same as the rest: {fmt(plan.slideLength)}</option>
                       {spec.lengths.filter(l => l < plan.slideLength).map(l => <option key={l} value={String(l)}>{fmt(l)}</option>)}
                     </select>
                   </div>
@@ -2848,10 +2850,10 @@ export default function DrawerBuilder() {
               label="Back panel plywood"
               value={form.backThickness}
               error={fieldErrors.backThickness}
-              placeholder={`Same as the case${config ? ` (${fmt(config.thickness)})` : ''}`}
+              placeholder={`Same as the case${config ? `: ${fmt(config.thickness)}` : ''}`}
               hint={plan?.backJoint === 'screwed'
                 ? 'As thick as the case: it fits between the sides behind the top and bottom, glued and screwed — no rabbet to cut. Stiffest, and it takes wall screws anywhere.'
-                : `Thinner than the case, it’s let into a rabbet in each side. 1/4″ is light and cheap; 1/2″ is stiffer. Blank (or the case thickness) screws it in between the sides instead.`}
+                : `Thinner than the case, it’s let into a rabbet in each side. 1/4″ (6 mm) is light and cheap; 1/2″ (12 mm) is stiffer. Blank (or the case thickness) screws it in between the sides instead.`}
               onChange={backThickness => update({ backThickness })}
             />
           </fieldset>
@@ -2895,7 +2897,7 @@ export default function DrawerBuilder() {
                   ? 'The floor under each open cubby sits in dados in the sides and partitions — stronger, and it sets itself level.'
                   : 'The floor under each open cubby is glued and screwed through the sides and partitions — no dados to cut.'} (None at the bottom, where the case bottom is the floor.)</small>
                 <LengthField unit={units} label="Cubby shelf plywood" value={form.cubbyShelfThickness ?? ''} error={fieldErrors.cubbyShelfThickness}
-                  placeholder={`Same as the case${config ? ` (${fmt(config.thickness)})` : ''}`}
+                  placeholder={`Same as the case${config ? `: ${fmt(config.thickness)}` : ''}`}
                   hint={`Blank matches the case${form.cubbyShelfJoinery === 'dado' ? '; the dados are cut to this width' : ''}.`}
                   onChange={cubbyShelfThickness => update({ cubbyShelfThickness })} />
               </div>
@@ -2921,7 +2923,7 @@ export default function DrawerBuilder() {
                     ? 'Fixed in dados in the sides and partitions — they stiffen the case and set themselves level.'
                     : 'Fixed, glued and screwed through the sides and partitions — no dados or pin holes to cut.'}</small>
                 <LengthField unit={units} label="Door shelf plywood" value={form.doorShelfThickness ?? ''} error={fieldErrors.doorShelfThickness}
-                  placeholder={`Same as the case${config ? ` (${fmt(config.thickness)})` : ''}`}
+                  placeholder={`Same as the case${config ? `: ${fmt(config.thickness)}` : ''}`}
                   hint={`Thicker shelves sag less under heavy things${(form.doorShelfJoinery ?? 'pins') === 'dado' ? '; the dados are cut to this width' : ''}. Blank matches the case.`}
                   onChange={doorShelfThickness => update({ doorShelfThickness })} />
               </div>
@@ -2999,7 +3001,7 @@ export default function DrawerBuilder() {
                 <span className="sr-only" role="status">{copyStatus}</span>
               </div>
             </header>
-            <CutListTable parts={plan.parts} fmt={fmt} otherUnit={otherUnit} selected={selectedPart} onPick={name => { setPickedPart(null); setPickedSolid(null); setSelectedPart(name); setTab('model'); }} />
+            <CutListTable parts={plan.parts} fmt={oneUnit} otherUnit={otherUnit} selected={selectedPart} onPick={name => { setPickedPart(null); setPickedSolid(null); setSelectedPart(name); setTab('model'); }} />
             {addingToProject && (
               <div id="drawer-add-project">
                 <DrawerAddToProject
@@ -3145,11 +3147,11 @@ function DrawerElevation({ plan, config, fmt }: { plan: DrawerPlan; config: Draw
   const y = (v: number) => Ht - v;
   const detail = elevationDetail(plan, config);
   // Room on the left for the heights-from-the-floor dimensions.
-  const left = detail.heights.length ? pad * (0.45 + 0.42 * detail.heights.length) : pad * 0.4;
+  const left = detail.heights.length ? pad * (0.6 + 0.75 * detail.heights.length) : pad * 0.4;
   return (
     <figure className="shelf-drawing">
       <svg
-        viewBox={`${-left} ${-pad * 0.6} ${W + left + pad * 1.8} ${Ht + pad * 1.85}`}
+        viewBox={`${-left} ${-pad * 0.6} ${W + left + pad * (Ht > H + 1e-6 ? 2.95 : 2.2)} ${Ht + pad * 2}`}
         role="img"
         aria-label={run
           ? `Front elevation of a ${fmt(W)} wall run: ${run.cabinetCount} cabinets${run.sections.some(x => x.kind === 'desk') ? ' with desk gaps' : ''}, ${fmt(Ht)} tall`
@@ -3172,16 +3174,16 @@ function DrawerElevation({ plan, config, fmt }: { plan: DrawerPlan; config: Draw
         ))}
         {detail.heights.map((h, i) => (
           <g key={`f${i}`}>
-            <DimV y1={y(h.at)} y2={y(0)} x={-pad * (0.35 + 0.42 * i)} fs={fs * 0.8} label={fmt(h.at)} />
-            <text className="shelf-dim-text" x={-pad * (0.35 + 0.42 * i)} y={y(h.at) - fs * 0.5} fontSize={fs * 0.68} textAnchor="middle">{h.label}</text>
+            <DimV y1={y(h.at)} y2={y(0)} x={-pad * (0.4 + 0.75 * i)} fs={fs * 0.8} label={fmt(h.at)} />
+            <text className="shelf-dim-text" x={-pad * (0.4 + 0.75 * i)} y={y(h.at) - fs * 0.5} fontSize={fs * 0.68} textAnchor="middle">{h.label}</text>
           </g>
         ))}
-        <DimH x1={0} x2={W} y={Ht + pad * (detail.sections.length ? 0.75 : 0.45)} fs={fs} label={fmt(W)} />
-        <DimV y1={y(H)} y2={y(0)} x={W + pad * 1.05} fs={fs} label={fmt(H)} />
+        <DimH x1={0} x2={W} y={Ht + pad * (detail.sections.length ? 0.92 : 0.45)} fs={fs} label={fmt(W)} />
+        <DimV y1={y(H)} y2={y(0)} x={W + pad * 1.75} fs={fs} label={fmt(H)} />
         {plan.mount === 'under-desk' && (
           <line className="drawer-door-swing" x1={-pad * 0.3} x2={W + pad * 0.3} y1={y((config.mountHeight ?? 28))} y2={y((config.mountHeight ?? 28))} />
         )}
-        {Ht > H + 1e-6 && <DimV y1={y(Ht)} y2={y(0)} x={W + pad * 1.55} fs={fs} label={fmt(Ht)} />}
+        {Ht > H + 1e-6 && <DimV y1={y(Ht)} y2={y(0)} x={W + pad * 2.5} fs={fs} label={fmt(Ht)} />}
       </svg>
     </figure>
   );
@@ -3587,7 +3589,7 @@ function DrawerSection({ plan, config, fmt }: { plan: DrawerPlan; config: Drawer
   const slide = d.box.depth;
   return (
     <figure className="shelf-drawing is-section">
-      <svg viewBox={`${-pad} ${-pad} ${depth + pad * 2} ${Hs + pad * 2.4}`} role="img"
+      <svg viewBox={`${-pad} ${-pad} ${depth + pad * 2} ${Hs + pad * 3}`} role="img"
         aria-label={`Side section of the top drawer: ${fmt(slide)} slide, ${fmt(d.box.height)} box behind a ${fmt(d.front.height)} front`}>
         <rect className="shelf-side-outline" x={x(0)} y={yy(plan.overallHeight)} width={plan.caseDepth} height={Hs - yy(plan.overallHeight)} />
         <rect className="shelf-ply" x={x(0)} y={yy(plan.overallHeight)} width={plan.interiorDepth} height={T} />

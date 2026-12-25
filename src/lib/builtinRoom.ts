@@ -93,9 +93,9 @@ export function newOpening(kind: OpeningKind, wall: Wall, room: Room, id: string
 /** Everything wrong with a room, as sentences; empty when it's ready to lay out. */
 export function roomProblems(room: Room, f: (inches: number) => string = String): string[] {
   const problems: string[] = [];
-  if (!(room.width >= 12 && room.width <= 1200)) problems.push('Room width must be between 1 and 100 feet.');
-  if (!(room.depth >= 12 && room.depth <= 1200)) problems.push('Room depth must be between 1 and 100 feet.');
-  if (!(room.height >= 24 && room.height <= 360)) problems.push('Wall height must be between 2 and 30 feet.');
+  if (!(room.width >= 12 && room.width <= 1200)) problems.push('Room width must be between 1 and 100 feet (0.3 and 30.5 m).');
+  if (!(room.depth >= 12 && room.depth <= 1200)) problems.push('Room depth must be between 1 and 100 feet (0.3 and 30.5 m).');
+  if (!(room.height >= 24 && room.height <= 360)) problems.push('Wall height must be between 2 and 30 feet (0.6 and 9.1 m).');
   if (!WALLS.some(w => room.walls[w])) problems.push('Turn on at least one wall — cabinets need something to stand against.');
   for (const wall of WALLS) {
     const list = room.openings.filter(o => o.wall === wall).sort((a, b) => a.offset - b.offset);

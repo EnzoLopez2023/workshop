@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Lightbulb, Loader2, Printer, RefreshCw } from 'lucide-react';
+import { formatBoth } from '../lib/bothUnits';
 import { Button } from './ui';
 import { toast } from 'sonner';
 import { guidePrintHtml, sheetLayoutDataUrl, svgDataUrl, type BuildGuide, type GuideSheets, type GuideStep } from '../lib/buildGuide';
-import { formatLength, type LengthUnit, type SolidColors } from '../lib/shelving';
+import { type LengthUnit, type SolidColors } from '../lib/shelving';
 
 interface Props {
   guide: BuildGuide;
@@ -92,7 +93,7 @@ export default function BuildGuideView({ guide, width, height, depth, wallMounte
 
   // A clean window with only the guide, like the sheet layout's "Print or save PDF".
   const printGuide = () => {
-    const f = (inches: number) => formatLength(inches, units);
+    const f = (inches: number) => formatBoth(inches, units);
     const html = guidePrintHtml(guide, images.state === 'ready' ? images.urls : new Map(), title, subtitle, f);
     const win = window.open('', '_blank');
     if (!win) {
@@ -244,7 +245,7 @@ function GuideStepBody({ step, index, done, onDone }: { step: GuideStep; index: 
 }
 
 function SheetFigures({ sheets, units }: { sheets: GuideSheets; units: LengthUnit }) {
-  const f = (inches: number) => formatLength(inches, units);
+  const f = (inches: number) => formatBoth(inches, units);
   const urls = useMemo(
     () => sheets.layouts.map(layout => sheetLayoutDataUrl(layout, sheets.colors, f)),
     // f only depends on units.

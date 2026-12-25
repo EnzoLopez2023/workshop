@@ -176,7 +176,7 @@ export default function DrawerBookcaseFields({ value: b, units, errors, plan, fm
             )}
             <div className="shelf-field-grid">
               <LengthField unit={units} label="Shelf plywood" value={b.shelfThickness ?? ''} error={errors.shelfThickness}
-                placeholder={`Same as the case${bp ? ` (${fmt(bp.shelfConfig.thickness)})` : ''}`}
+                placeholder={`Same as the case${bp ? `: ${fmt(bp.shelfConfig.thickness)}` : ''}`}
                 hint="Fixed and adjustable shelves; thicker sags less. Blank matches the case."
                 onChange={shelfThickness => onChange({ shelfThickness })} />
               <div className="form-field">
@@ -188,7 +188,7 @@ export default function DrawerBookcaseFields({ value: b, units, errors, plan, fm
                   : 'Housed in dados in the sides and dividers — stronger, and they set the shelf heights for you.'}</small>
               </div>
               <LengthField unit={units} label="Back plywood" value={b.backThickness ?? ''} error={errors.backThickness}
-                placeholder={`Same as the case${bp ? ` (${fmt(bp.shelfConfig.thickness)})` : ''}`}
+                placeholder={`Same as the case${bp ? `: ${fmt(bp.shelfConfig.thickness)}` : ''}`}
                 hint={`The back${b.openSpace && !b.floating ? ' and backsplash' : ''}; 1/4″ or 1/2″ is lighter. Blank matches the case.`}
                 onChange={backThickness => onChange({ backThickness })} />
             </div>

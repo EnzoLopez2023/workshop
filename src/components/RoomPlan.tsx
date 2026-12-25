@@ -80,8 +80,8 @@ export default function RoomPlan({ room, cabinets = [], fmt, selectedId = null, 
   const fs = Math.max(room.width, room.depth) / 38;
   const chainWalls = new Set(openingDims ? room.openings.filter(o => room.walls[o.wall]).map(o => o.wall) : []);
   // Room for a row of position dimensions outside a wall, inside the overall one.
-  const chainRoom = (wall: Wall) => (chainWalls.has(wall) ? fs * 1.3 : 0);
-  const margin = T + closetDepth + fs * 3.2 + (chainWalls.size ? fs * 1.3 : 0);
+  const chainRoom = (wall: Wall) => (chainWalls.has(wall) ? fs * 2 : 0);
+  const margin = T + closetDepth + fs * 3.2 + (chainWalls.size ? fs * 2 : 0);
   const full: View = { x: -margin, y: -margin, w: room.width + margin * 2, h: room.depth + margin * 2 };
 
   // Zoom: a window onto the full plan (null shows all of it). Pinch, or Ctrl/⌘ + scroll,

@@ -7,7 +7,7 @@ import { scrollToSetting } from './scrollToSetting';
 import { LengthField, Toggle } from './builderControls';
 import { BLIND_FRONTS, CORNER_FILLER, DEFAULT_CORNER, RUN_CABINET_LAYOUTS, runNeedsWallWidth, type RunCabinetLayout, type RunFields, type RunPosition } from '../lib/drawerRun';
 import type { DrawerPlan } from '../lib/drawerUnit';
-import type { LengthUnit } from '../lib/shelving';
+import { lengthToField, type LengthUnit } from '../lib/shelving';
 
 const END_OPTIONS = [
   { value: 'wall', label: 'Wall' },
@@ -202,7 +202,7 @@ export function BlindControls({ corner, units, fmt, plan, error, onChange }: {
           : front === 'open' ? 'No door: open shelves running on into the corner.'
             : 'A drawer over the door. Its slide panel closes off the top of the blind space, so the corner is reached under it.'}
       </small>
-      <LengthField unit={units} label="Blind depth" value={corner.blindDepth ?? ''} placeholder={bay !== null ? fmt(bay).replace(/["″]$/, '') : ''} error={error}
+      <LengthField unit={units} label="Blind depth" value={corner.blindDepth ?? ''} placeholder={bay !== null ? lengthToField(bay, units) : ''} error={error}
         hint={bay !== null
           ? `How far the case runs into the corner, past the door. Blank: all the way, ${fmt(bay)} (the run’s depth plus its fronts).`
           : 'How far the case runs into the corner, past the door. Blank: all the way.'}

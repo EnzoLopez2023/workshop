@@ -4,6 +4,7 @@ import { buildDrawerPlan, DEFAULT_COUNTERTOP, DEFAULT_PULL } from '../src/lib/dr
 import { backCut, caseDetail, caseJointDetail, sideLayoutDetail } from '../src/lib/drawerCaseDetail.ts';
 import { drawerGuideSteps } from '../src/lib/drawerGuide.ts';
 import { drawerPartFaces } from '../src/lib/drawerExport.ts';
+import { splitBoth, withBothUnits } from '../src/lib/bothUnits.ts';
 import { formatLength } from '../src/lib/shelving.ts';
 
 // Three columns on a toe kick under a countertop, like a wide office unit.
@@ -77,5 +78,5 @@ test('the drawings carry this design’s sizes', () => {
   const plan = buildDrawerPlan(base);
   assert.match(caseJointDetail(plan, base, f).alt, /rabbet 1\/4" wide and 3\/8" deep/);
   const side = sideLayoutDetail(plan, base, f);
-  for (const x of [29, 3.5, 3]) assert.ok(side.svg.includes(`>${f(x)}<`), f(x));
+  for (const x of [29, 3.5, 3]) assert.ok(side.svg.includes(`>${f(x)}<`) && side.svg.includes(`>${splitBoth(withBothUnits(f(x))).other}<`), f(x));
 });

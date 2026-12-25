@@ -199,6 +199,10 @@ test('cut-plan UI boundary preserves fraction parsing and exact optimizer layout
   assert.equal(parseInches('1\' 11 3/4"'), 23.75);
   assert.equal(parseInches('27½"'), 27.5);
   assert.equal(parseInches('3/4'), 0.75);
+  assert.equal(parseInches('762 mm'), 30);
+  assert.equal(parseInches('76.2cm'), 30);
+  assert.equal(parseInches('0,762 m'), 30);
+  assert.equal(parseInches('18mm plywood'), 18 / 25.4);
 
   const cutList = [
     { id: 1, project_id: 1, part_name: 'Side', qty: 2, length: '24', width: '12', thickness: '3/4', material: 'Plywood', sort_order: 0 },
@@ -236,6 +240,19 @@ test('cut-plan UI boundary preserves fraction parsing and exact optimizer layout
       ],
     },
   ]);
+});
+
+test('cut plan fits parts typed in millimetres on an inch sheet', () => {
+  const { pieces, skipped } = buildCutPieces([
+    { id: 1, part_name: 'Shelf', qty: 4, length: '762 mm', width: '285 mm', thickness: '18 mm', material: 'plywood' },
+  ]);
+  assert.deepEqual(skipped, []);
+  const stock = thickness => [{ id: 's', length: 96, width: 48, thickness, qty: 1, label: '' }];
+  for (const thickness of ['', '18 mm', '18mm']) {
+    const plan = optimizeCuts(stock(thickness), pieces, 0.125);
+    assert.equal(plan.totalSheets, 1);
+    assert.deepEqual(plan.unplacedPieces, []);
+  }
 });
 
 test('create menus, route context, demo blocking, upload ownership, and state copy remain wired', async () => {

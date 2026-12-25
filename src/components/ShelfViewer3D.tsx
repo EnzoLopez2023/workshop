@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Ruler, RotateCcw, Crosshair } from 'lucide-react';
+import { splitBoth } from '../lib/bothUnits';
+import { BothUnits } from './builderControls';
 import type { Solid, SolidColors, SolidKind } from '../lib/shelving';
 import { DOOR_OPACITY, SOLID_COLORS as COLORS, solidGeometry } from '../lib/shelfRender';
 import { woodTexture } from '../lib/woodTexture';
@@ -670,7 +672,7 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
               <span key={h.axis} className={`shelf-viewer-handle is-${h.axis}${dragging === h.axis ? ' is-dragging' : ''}${dimsTitle ? ' is-part' : ''}`}
                 style={{ left: h.x, top: h.y }}
                 role="slider" tabIndex={-1} aria-label={`Drag to change the ${dimsTitle ? `${dimsTitle}’s ${word}` : `overall ${word}`}`}
-                aria-valuenow={label?.value} title={`Drag to change the ${word}${label && formatLength ? ` (${formatLength(label.value)})` : ''} — hold Alt for 1/16″ steps`}
+                aria-valuenow={label?.value} title={`Drag to change the ${word}${label && formatLength ? ` (${formatLength(label.value)})` : ''} — hold Alt for 1/16″ (1.6 mm) steps`}
                 onPointerDown={e => {
                   const stage = stageRef.current;
                   if (!stage || !label || e.button !== 0) return;
@@ -749,18 +751,18 @@ export default function ShelfViewer3D({ solids, mode = 'shaded', width, height, 
             }
             return editable ? (
               <button key={l.axis} type="button" className={`shelf-viewer-dim is-${l.axis} is-editable${part}`} style={{ left: l.x, top: l.y }}
-                title={`Click to set the ${what}`} aria-label={`${what} ${formatLength(l.value)} — click to change`} onClick={() => { setDraft(formatLength(l.value)); setEditing(l.axis); }}>
-                <small>{letter}</small> {formatLength(l.value)}
+                title={`Click to set the ${what}`} aria-label={`${what} ${formatLength(l.value)} — click to change`} onClick={() => { setDraft(splitBoth(formatLength(l.value)).main); setEditing(l.axis); }}>
+                <small>{letter}</small> <BothUnits text={formatLength(l.value)} />
               </button>
             ) : (
               <span key={l.axis} className={`shelf-viewer-dim is-${l.axis}${part}`} style={{ left: l.x, top: l.y }}>
-                <small>{letter}</small> {formatLength(l.value)}
+                <small>{letter}</small> <BothUnits text={formatLength(l.value)} />
               </span>
             );
           })}
           {formatLength && measuring && measure && (
             <span className="shelf-viewer-dim is-measure" style={{ left: measure.x, top: measure.y }}>
-              <small>Δ</small> {formatLength(measure.value)}
+              <small>Δ</small> <BothUnits text={formatLength(measure.value)} />
             </span>
           )}
           {formatLength && (

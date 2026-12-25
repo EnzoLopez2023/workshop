@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
+import { formatBoth } from '../lib/bothUnits';
 import BuildGuideView from './BuildGuideView';
 import { drawerGuideSteps } from '../lib/drawerGuide';
 import { boxedDrawers, finishColors, type DrawerConfig, type DrawerPlan } from '../lib/drawerUnit';
-import { formatLength, type LengthUnit } from '../lib/shelving';
+import { type LengthUnit } from '../lib/shelving';
 
 interface Props {
   plan: DrawerPlan;
@@ -16,7 +17,7 @@ interface Props {
 
 export default function DrawerBuildGuide({ plan, config, units, progress, title = 'Drawer unit' }: Props) {
   const guide = useMemo(() => drawerGuideSteps(plan, config, units), [plan, config, units]);
-  const f = (inches: number) => formatLength(inches, units);
+  const f = (inches: number) => formatBoth(inches, units);
   const subtitle = `${f(plan.overallWidth)} wide × ${f(plan.totalHeight)} tall × ${f(plan.overallDepth)} deep · `
     + `${boxedDrawers(plan).length} drawer${boxedDrawers(plan).length === 1 ? '' : 's'} on ${f(plan.slideLength)} slides · ${f(config.thickness)} case, ${f(config.boxThickness)} boxes`;
   return (

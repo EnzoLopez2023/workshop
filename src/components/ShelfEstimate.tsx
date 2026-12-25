@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
+import { formatBoth, withBothUnits } from '../lib/bothUnits';
 import { Button } from './ui';
 import { planShelfSheetGroups } from '../lib/buildGuide';
 import {
   costEstimate, defaultPrices, hardwareList, PRICE_LABELS, quantityLabel, sheetPriceKey,
   type HardwareItem, type PriceKey, type Prices,
 } from '../lib/shelfEstimate';
-import { formatLength, type LengthUnit, type ShelfConfig, type ShelfPlan } from '../lib/shelving';
+import { type LengthUnit, type ShelfConfig, type ShelfPlan } from '../lib/shelving';
 
 const PRICES_KEY = 'workshop-shelf-prices';
 
@@ -38,7 +39,7 @@ export function useShelfEstimate(plan: ShelfPlan | null, config: ShelfConfig | n
         : priceKey === 'sheet' ? ' — case'
           : priceKey === 'shelfSheet' ? (Math.abs(plan.backThickness - g.thickness) < 1e-6 ? ' — shelves and back' : ' — shelves')
             : ' — back';
-      return { count: g.sheets.layouts.length, label: `${formatLength(g.thickness, units)} plywood (${g.sheets.sheetSize})${uses}`, priceKey };
+      return { count: g.sheets.layouts.length, label: `${formatBoth(g.thickness, units)} plywood, ${withBothUnits(g.sheets.sheetSize)}${uses}`, priceKey };
     });
     const estimate = costEstimate(plan, sheetLines, '', hardware, prices);
     return {
@@ -83,9 +84,9 @@ export function HardwareTable({
             const href = own || item.url;
             return (
               <tr key={item.key}>
-                <th scope="row">{item.name}{item.optional ? <span className="shelf-optional"> optional</span> : null}</th>
+                <th scope="row">{withBothUnits(item.name)}{item.optional ? <span className="shelf-optional"> optional</span> : null}</th>
                 <td>{quantityLabel(item.qty, item.unit)}{item.uses && /^(box|pack) of/.test(item.unit) ? ` (uses ${item.uses})` : ''}</td>
-                <td className="is-muted">{item.note}</td>
+                <td className="is-muted">{item.note && withBothUnits(item.note)}</td>
                 {shoppable && (
                   <td className="shelf-shop-cell">
                     {item.url && editing === item.key ? (
@@ -145,7 +146,7 @@ export function CostTable<K extends string = PriceKey>({
             {estimate.lines.map(line => (
               <tr key={line.key}>
                 <th scope="row">{line.name}{line.optional ? <span className="shelf-optional"> optional</span> : null}</th>
-                <td>{line.qtyLabel}</td>
+                <td>{withBothUnits(line.qtyLabel)}</td>
                 <td>
                   <label className="shelf-price">
                     <span aria-hidden="true">$</span>

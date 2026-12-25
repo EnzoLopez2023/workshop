@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle, ArrowLeft, Box, Copy, ExternalLink, LayoutGrid, Lock, MapPin, Pencil, Plus, RotateCcw, RotateCw, Trash2, Undo2,
 } from 'lucide-react';
+import { formatBoth, otherLength, sizeText } from '../lib/bothUnits';
 import { Button, IconButton, PageFrame, SegmentedControl, StatePanel } from '../components/ui';
 import RoomEditor from '../components/RoomEditor';
 import { useWorkbenchTop } from '../components/useWorkbenchTop';
@@ -58,7 +59,7 @@ function buildModel(raw: unknown): CabinetModel | null {
   const solids = plan.run ? runSolids(plan, saved.config) : plan.desk ? deskSolids(plan, saved.config) : drawerSolids(plan, saved.config);
   const box = cabinetBox(solids);
   if (!box) return null;
-  const f = (inches: number) => formatLength(inches, saved.units);
+  const f = (inches: number) => formatBoth(inches, saved.units);
   const width = box.maxX - box.minX;
   return {
     solids,
@@ -165,7 +166,7 @@ export default function BuiltinProjectPage() {
 
   const room = useMemo(() => readRoom(project?.room ?? null), [project?.room]);
   const units: LengthUnit = room?.units ?? 'in';
-  const fmt = useCallback((inches: number) => formatLength(inches, units), [units]);
+  const fmt = useCallback((inches: number) => formatBoth(inches, units), [units]);
 
   // Each design is built once, however many times it's used.
   const models = useMemo(() => {
@@ -442,7 +443,7 @@ export default function BuiltinProjectPage() {
               </IconButton>
             )}
             <span className="builtin-project-sub">
-              {`${cabinets.length} cabinet${cabinets.length === 1 ? '' : 's'}${room ? ` · ${fmt(room.width)} × ${fmt(room.depth)} room, ${placedCount} placed` : ' · no room yet'}`}
+              {`${cabinets.length} cabinet${cabinets.length === 1 ? '' : 's'}${room ? ` · ${sizeText(fmt(room.width), fmt(room.depth))} room, ${placedCount} placed` : ' · no room yet'}`}
             </span>
           </div>
         )}
@@ -627,9 +628,9 @@ export default function BuiltinProjectPage() {
                       aria-busy={resizing}
                       title={`Changes the saved design${selectedCopies > 1 ? `, so all ${selectedCopies} copies in this project resize` : ''}, and anywhere else it’s used`}
                     >
-                      <SizeInput label="W" name="width" value={selectedModel.box.maxX - selectedModel.box.minX} units={units} fmt={fmt} disabled={resizing}
+                      <SizeInput label="W" name="width" value={selectedModel.box.maxX - selectedModel.box.minX} units={units} disabled={resizing}
                         onCommit={v => resizeTyped(selectedCabinet.id, 'width', v)} />
-                      <SizeInput label="D" name="depth" value={selectedModel.box.maxZ - selectedModel.box.minZ} units={units} fmt={fmt} disabled={resizing}
+                      <SizeInput label="D" name="depth" value={selectedModel.box.maxZ - selectedModel.box.minZ} units={units} disabled={resizing}
                         onCommit={v => resizeTyped(selectedCabinet.id, 'depth', v)} />
                     </span>
                   )}
@@ -695,14 +696,14 @@ export default function BuiltinProjectPage() {
 }
 
 /** A width or depth typed in either unit; applied on Enter or when the field loses focus. */
-function SizeInput({ label, name, value, units, fmt, disabled, onCommit }: {
-  label: string; name: string; value: number; units: LengthUnit; fmt: (inches: number) => string; disabled: boolean; onCommit: (inches: number) => void;
+function SizeInput({ label, name, value, units, disabled, onCommit }: {
+  label: string; name: string; value: number; units: LengthUnit; disabled: boolean; onCommit: (inches: number) => void;
 }) {
-  const [text, setText] = useState(fmt(value));
-  useEffect(() => setText(fmt(value)), [value, fmt]);
+  const [text, setText] = useState(formatLength(value, units));
+  useEffect(() => setText(formatLength(value, units)), [value, units]);
   const commit = () => {
     const v = parseLength(text, units);
-    if (v === null || Math.abs(v - value) < 1 / 64) { setText(fmt(value)); return; }
+    if (v === null || Math.abs(v - value) < 1 / 64) { setText(formatLength(value, units)); return; }
     onCommit(v);
   };
   return (
@@ -717,9 +718,10 @@ function SizeInput({ label, name, value, units, fmt, disabled, onCommit }: {
         onBlur={commit}
         onKeyDown={e => {
           if (e.key === 'Enter') { e.preventDefault(); commit(); }
-          else if (e.key === 'Escape') setText(fmt(value));
+          else if (e.key === 'Escape') setText(formatLength(value, units));
         }}
       />
+      <small>{otherLength(value, units)}</small>
     </label>
   );
 }

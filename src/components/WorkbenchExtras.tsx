@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { Pin, X } from 'lucide-react';
 import { Button } from './ui';
+import { withBothUnits } from '../lib/bothUnits';
 
 /** A dismissible welcome card over the viewport, shown until it's closed once on this browser. */
 export function WorkbenchIntro({ storageKey, name }: { storageKey: string; name: string }) {
@@ -90,8 +91,8 @@ export function compareRows(a: PlanStats, b: PlanStats, fmt: (inches: number) =>
     return { label, pinned: fmt(x), current: fmt(y), delta: Math.abs(d) < 1e-4 ? '' : `${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}` };
   };
   const count = (label: string, x: number, y: number, suffix: string): CompareRow => ({
-    label, pinned: `${Math.round(x * 10) / 10}${suffix}`, current: `${Math.round(y * 10) / 10}${suffix}`,
-    delta: Math.abs(y - x) < 0.05 ? '' : `${y > x ? '+' : '−'}${Math.round(Math.abs(y - x) * 10) / 10}${suffix}`,
+    label, pinned: withBothUnits(`${Math.round(x * 10) / 10}${suffix}`), current: withBothUnits(`${Math.round(y * 10) / 10}${suffix}`),
+    delta: Math.abs(y - x) < 0.05 ? '' : withBothUnits(`${y > x ? '+' : '−'}${Math.round(Math.abs(y - x) * 10) / 10}${suffix}`),
   });
   return [
     size('Overall width', a.width, b.width), size('Overall height', a.height, b.height), size('Overall depth', a.depth, b.depth),

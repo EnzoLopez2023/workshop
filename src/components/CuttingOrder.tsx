@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
+import { formatBoth } from '../lib/bothUnits';
 import { ENDS_REUSED_NOTE, planSheetsByThickness } from '../lib/buildGuide';
 import { cuttingOrder } from '../lib/cuttingOrder';
-import { formatLength, type LengthUnit, type ShelfPart } from '../lib/shelving';
+import { type LengthUnit, type ShelfPart } from '../lib/shelving';
 
 interface Props {
   parts: ShelfPart[];
@@ -10,7 +11,7 @@ interface Props {
 
 /** The cut list as saw setups: one fence setting at a time, then stop-block crosscuts. */
 export default function CuttingOrder({ parts, units }: Props) {
-  const f = (inches: number) => formatLength(inches, units);
+  const f = (inches: number) => formatBoth(inches, units);
   const metric = units === 'mm';
   const order = useMemo(() => cuttingOrder(parts, metric ? 2440 / 25.4 : 96, metric ? 3.2 / 25.4 : 1 / 8), [parts, metric]);
   const reused = useMemo(() => planSheetsByThickness(parts, units).filter(g => g.sheets.endsReused).map(g => g.thickness), [parts, units]);

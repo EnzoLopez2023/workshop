@@ -65,6 +65,13 @@ export function parseInches(raw: string | null | undefined): number | null {
 
   let m: RegExpMatchArray | null;
 
+  // 0. Metric, converted: 762 mm  or  76.2cm. Without this the number alone would be read as inches.
+  m = s.match(/^(\d*[.,]?\d+)\s*(mm|cm|m)\b/i);
+  if (m) {
+    const mm = Number(m[1].replace(',', '.')) * { mm: 1, cm: 10, m: 1000 }[m[2].toLowerCase() as 'mm' | 'cm' | 'm'];
+    return mm > 0 ? mm / 25.4 : null;
+  }
+
   // 1. Feet + inch + vulgar fraction: 1' 11½
   m = s.match(new RegExp(`^(\\d+)'\\s*(\\d+)\\s*(${VULGAR_PATTERN})`, 'u'));
   if (m) { const v = Number(m[1]) * 12 + Number(m[2]) + VULGAR[m[3]]; return v > 0 ? v : null; }

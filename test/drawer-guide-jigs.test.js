@@ -71,7 +71,7 @@ test('the packet and a side\u2019s CNC summary say what they mean', () => {
   const side = drawerPartFaces(plan, config).find(x => x.piece === 'Left side');
   assert.match(drawerFeatureSummary(side), /^toe-kick notch/);
   const extra = drawerPacketHtml({ plan, config, units: 'in', hardware: [], quantity: (q, u) => `${q} ${u}`, jigs });
-  assert.match(extra, /4 sheets of 3\/4&quot;, 2 sheets of 1\/2&quot;, 1 sheet of 1\/4&quot;/);
+  assert.match(extra, /4 sheets of 3\/4&quot; \(19 mm\), 2 sheets of 1\/2&quot; \(12\.7 mm\), 1 sheet of 1\/4&quot; \(6\.4 mm\)/);
   const html = guidePrintHtml(guide, new Map(), 'Unit', '', f, extra);
   assert.match(html, /Make the shop jigs/);
   assert.match(html, /Jigs for this step:/);

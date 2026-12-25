@@ -44,7 +44,7 @@ function View({ shapes, label, caption, fmt, vertical, horizontal }: {
   const [hx0, hx1] = horizontal ?? [x0, x1];
   return (
     <figure className="shelf-drawing is-view">
-      <svg viewBox={`${x0 - pad * 0.4} ${-pad * 0.5} ${w + pad * (0.8 + 0.55 * Math.max(vertical.length, 1))} ${h + pad * 1.4}`} role="img" aria-label={label}>
+      <svg viewBox={`${x0 - pad * 0.4} ${-pad * 0.5} ${w + pad * (0.8 + 0.8 * Math.max(vertical.length, 1))} ${h + pad * 1.4}`} role="img" aria-label={label}>
         {shapes.map((s, i) => {
           if (s.kind === 'rect') return <rect key={i} className={s.cls} x={s.x} y={Y(s.y + s.h)} width={s.w} height={s.h} />;
           if (s.kind === 'poly') return <polygon key={i} className={s.cls} points={s.pts.map(([x, y]) => `${x},${Y(y)}`).join(' ')} />;
@@ -53,7 +53,7 @@ function View({ shapes, label, caption, fmt, vertical, horizontal }: {
         })}
         <DimH x1={hx0} x2={hx1} y={Y(y0) + pad * 0.45} fs={fs} label={fmt(hx1 - hx0)} />
         {vertical.map(([a, b], i) => (
-          <DimV key={i} y1={Y(b)} y2={Y(a)} x={x1 + pad * (0.3 + 0.5 * i)} fs={fs} label={fmt(b - a)} />
+          <DimV key={i} y1={Y(b)} y2={Y(a)} x={x1 + pad * (0.5 + 0.75 * i)} fs={fs} label={fmt(b - a)} />
         ))}
       </svg>
       <figcaption>{caption}</figcaption>

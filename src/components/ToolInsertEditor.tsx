@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { RotateCw, Trash2, Upload } from 'lucide-react';
+import { formatBoth, sizeText } from '../lib/bothUnits';
 import { Button, IconButton } from './ui';
 import { importToolFile } from '../lib/toolOutline';
 import type { ToolBoardLayout, ToolPocket } from '../lib/drawerInserts';
-import { formatLength, type LengthUnit } from '../lib/shelving';
+import { type LengthUnit } from '../lib/shelving';
 
 interface Props {
   tools: ToolPocket[];
@@ -20,7 +21,7 @@ export default function ToolInsertEditor({ tools, onChange, board, clearance, un
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
-  const f = (inches: number) => formatLength(inches, units);
+  const f = (inches: number) => formatBoth(inches, units);
 
   const importFiles = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -69,7 +70,7 @@ export default function ToolInsertEditor({ tools, onChange, board, clearance, un
         {tools.map((t, i) => (
           <li key={i}>
             <strong>{t.name}</strong>
-            <span className="is-muted">{f(t.rotated ? t.height : t.width)} × {f(t.rotated ? t.width : t.height)}</span>
+            <span className="is-muted">{sizeText(f(t.rotated ? t.height : t.width), f(t.rotated ? t.width : t.height))}</span>
             <IconButton label={`Turn ${t.name} 90°`} onClick={() => onChange(tools.map((x, k) => (k === i ? { ...x, rotated: !x.rotated } : x)))}>
               <RotateCw size={14} aria-hidden="true" />
             </IconButton>
